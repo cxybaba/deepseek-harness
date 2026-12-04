@@ -96,6 +96,24 @@ describe('web e2e: conversation view tabs', () => {
     expect(tripwire.pageErrors).toEqual([])
   })
 
+  it('opens a linked Session directly in Trajectory without resuming it', async () => {
+    const sessionId = await seedSession(scaffold, FIXTURE.log, `${SEED_ID}-deep-link`)
+    const linkedPage = await newEnglishPage(browser, 900)
+    try {
+      const url = new URL(scaffold.authenticatedUrl)
+      url.hash = `/session/trajectory/${encodeURIComponent(sessionId)}`
+      await linkedPage.goto(url.href, { waitUntil: 'load' })
+      await linkedPage.getByRole('tab', { name: 'Trajectory', exact: true, selected: true })
+        .waitFor({ timeout: 30_000 })
+      await linkedPage.getByText(FIXTURE.markers.assistant(FIXTURE.turns), { exact: false }).last()
+        .waitFor({ timeout: 30_000 })
+      expect(new URL(linkedPage.url()).hash).toBe(url.hash)
+      expect(scaffold.ctx.agents.get(sessionId)).toBeUndefined()
+    } finally {
+      await linkedPage.close()
+    }
+  })
+
   it('keeps the selected bar above the Trajectory toolbar', async () => {
     onTestFailed(() => saveFailureShot(page, 'web-e2e-conversation-view-tabs-trajectory'))
     await page.getByRole('tab', { name: 'Trajectory', exact: true }).click()
