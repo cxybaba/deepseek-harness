@@ -75,7 +75,9 @@ export function ContextMeter({ useProjection, t, Portal }: ContextMeterProps) {
     if (e.key === 'Escape') setOpen(false)
   }, [])
 
-  if (context === null) return null
+  const submit = breakdown?.submitContext
+  const label = submit === undefined ? null : t(submit.mode === 'resident' ? 'context.submitResident' : 'context.submitAppend')
+  if (context === null) return label === null ? null : <span className={css.mode}>{label}</span>
   const percent = context.percent
   const reading = `${percent}%`
   const [headBefore = '', headAfter = ''] = t('context.aria', { percent: READING_SLOT })
@@ -100,7 +102,7 @@ export function ContextMeter({ useProjection, t, Portal }: ContextMeterProps) {
         <button
           type="button"
           className={css.trigger}
-          aria-label={t('context.aria', { percent: reading })}
+          aria-label={[t('context.aria', { percent: reading }), label].filter(Boolean).join(' · ')}
           aria-haspopup="dialog"
           aria-expanded={open}
           onClick={() => { setOpen(!open) }}
@@ -117,6 +119,7 @@ export function ContextMeter({ useProjection, t, Portal }: ContextMeterProps) {
             />
           </svg>
           <span>{reading}</span>
+          {label !== null && <span className={css.mode}>{label}</span>}
         </button>
       </Tooltip>
       {/* Escape anywhere closes the panel. */}
@@ -151,6 +154,9 @@ export function ContextMeter({ useProjection, t, Portal }: ContextMeterProps) {
           </div>
           {breakdown !== undefined && (
             <dl className={css.rows}>
+              {submit !== undefined && <div className={css.row}>
+                <dt>{label}</dt><dd>{t('context.submitSize', { bytes: submit.bytes, tokens: formatTokens(submit.tokens, t) })}</dd>
+              </div>}
               {ROWS.map(row => (
                 <div key={row.key} className={css.row}>
                   <dt>

@@ -34,11 +34,14 @@ export const inject: string[] = []
 export interface Config {
   /** DeepSeek Harness home directory exposed as `DSH_HOME`; defaults to `$DSH_HOME` or `~/.dsh`. */
   dshHome?: string
+  /** Exact names of host environment variables to forward to ordinary root-session shell tools and command hooks. Default: none. */
+  rootEnvAllowlist?: string[]
 }
 
 /** Runtime configuration schema for the shell-env plugin. */
 export const Config: z<Config> = z.object({
   dshHome: z.string(),
+  rootEnvAllowlist: z.array(z.string()).default([]),
 })
 
 /** Model-visible metadata for one managed `DSH_*` environment variable. */
@@ -102,6 +105,7 @@ export class ShellEnvRegistry extends Service {
   private readonly contributors = new Map<string, BashEnvContributor>()
   private readonly keyOwners = new Map<DshEnvironmentKey, string>()
   private readonly dshHome: string
+  private readonly rootEnvNames: ReadonlySet<string>
 
   /**
    * Create and install the `ctx.shellEnv` service.
@@ -111,6 +115,27 @@ export class ShellEnvRegistry extends Service {
   constructor(ctx: Context, config: Config = {}) {
     super(ctx, 'shellEnv')
     this.dshHome = resolveDshHome(config.dshHome)
+    this.rootEnvNames = new Set(config.rootEnvAllowlist)
+    for (const key of this.rootEnvNames) {
+      if (!/^[A-Z_][A-Z0-9_]*$/.test(key) || key.startsWith(DSH_ENV_PREFIX)) {
+        throw new Error('shell-env: rootEnvAllowlist requires exact uppercase, non-DSH environment names')
+      }
+    }
+  }
+
+  /**
+   * Select deployment-approved host variables for a root-session command. Never copy root identity to a child or an agentless call.
+   * @param agent - agent that owns this shell command or hook, if any.
+   * @returns explicit shell environment overrides, or undefined if nothing is forwarded.
+   */
+  rootEnv(agent: ToolExecution['agent']): Record<string, string> | undefined {
+    if (!this.rootEnvNames.size || !agent || agent.session.header.origin || agent.session.header.parentSession) return undefined
+    const env: Record<string, string> = {}
+    for (const key of this.rootEnvNames) {
+      const value = process.env[key]
+      if (value !== undefined) env[key] = value
+    }
+    return Object.keys(env).length ? env : undefined
   }
 
   /**

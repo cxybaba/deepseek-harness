@@ -7,6 +7,8 @@
  */
 
 import type { Context } from '@deepseek-ai/cordis'
+import { brandString } from '@deepseek-ai/dsh-brand'
+import type { SessionId } from '@deepseek-ai/dsh-session'
 import z from '@deepseek-ai/schemastery'
 import type {} from '@deepseek-ai/dsh-agent-preset-registry'
 import { defineTool, ToolContextUnavailableError } from '@deepseek-ai/dsh-tools'
@@ -54,6 +56,8 @@ export interface Config extends PresetSelectionConfig {
    * a distinct name.
    */
   toolName?: string
+  /** Accept a caller-preallocated UUID for a new local Session. Default: false. */
+  preallocatedSessionId?: boolean
   /**
    * Expose optional child `provider`, `model`, and `reasoning_effort` fields.
    * Requires provider `agentOptions` support. Each call enforces the current
@@ -86,6 +90,7 @@ export interface Config extends PresetSelectionConfig {
 export const Config: z<Config> = z.object({
   provider: z.string().required(),
   toolName: z.string().default('subagent'),
+  preallocatedSessionId: z.boolean().default(false),
   modelSelection: z.boolean().default(false),
   modelDiscovery: z.boolean().default(false),
   // Prevent Schemastery from materializing omitted agentOptions as `{}`.
@@ -168,6 +173,9 @@ export function apply(ctx: Context, config: Config): void {
 
   const assertSubagentProviderConfiguration = (subagentProvider: SubagentProvider): void => {
     presets.assertProvider(subagentProvider)
+    if (config.preallocatedSessionId && subagentProvider.prepareContinuable === undefined) {
+      throw new SubagentError('preallocatedSessionId requires a local backend', 'UNSUPPORTED_CAPABILITY')
+    }
     if (ctx.subagents.resolveMaxDepth(config.maxDepth) !== undefined && !subagentProvider.capabilities.depthLimit) {
       throw new Error(
         `tool-subagent: provider "${subagentProvider.name}" cannot enforce maxDepth (no depthLimit capability) — `
@@ -247,6 +255,12 @@ export function apply(ctx: Context, config: Config): void {
           type: 'string',
           required: true,
           description: wording.promptDescription,
+        },
+        ...!config.preallocatedSessionId ? {} : {
+          session_id: {
+            type: 'string' as const,
+            description: 'Optional preallocated UUID for a new local child. Omit unless the task supplies one. Cannot select or resume an existing session.',
+          },
         },
         ...presets.choices === undefined ? {} : {
           agent_preset: {
@@ -346,8 +360,16 @@ export function apply(ctx: Context, config: Config): void {
           ...maxDepth !== undefined ? { maxDepth } : {},
         }
 
+        const id = args.session_id
+        if (id !== undefined && !config.preallocatedSessionId) {
+          throw new SubagentError('preallocated session ids are disabled for this tool', 'UNSUPPORTED_CAPABILITY')
+        }
+        if (id !== undefined && (!/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/.test(id) || id.length !== 36)) {
+          throw new TypeError('session_id must be a canonical lowercase v4 UUID')
+        }
         const started = await ctx.subagents.startActivation({
           provider: config.provider,
+          ...id === undefined ? {} : { childId: brandString<SessionId>(id) },
           label: args.description,
           ...args.name === undefined ? {} : { name: args.name },
           ...request,

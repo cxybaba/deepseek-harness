@@ -18,17 +18,17 @@
   en: 7534e384c3ba85f2
   zh: dd28c3a11d096796
 /deepseek-ai-dsh-hooks-claude-code/use-this-package/when-to-choose-it:
-  en: 5fdf4ff17e6d9a2e
-  zh: 82979c137758005d
+  en: 6fc08b9780e95d20
+  zh: 5b39f359426a1547
 /deepseek-ai-dsh-hooks-claude-code/use-this-package/smallest-working-setup:
-  en: b2724490aee1f8e0
-  zh: abbcb0eebb3207a4
+  en: f960c25aa2bbce80
+  zh: 63cac2b1eaf7cfd2
 /deepseek-ai-dsh-hooks-claude-code/use-this-package/what-your-hooks-can-do:
   en: 6c3b126e6607c311
   zh: 33199f443edb2824
 /deepseek-ai-dsh-hooks-claude-code/use-this-package/how-hooks-run-and-fail:
-  en: d2da19a016554a19
-  zh: 5c579bc80b04e7a4
+  en: da59803fabff65ab
+  zh: d00955377410c6b8
 /deepseek-ai-dsh-hooks-claude-code/understand-the-implementation:
   en: d33ddd080880b3f5
   zh: 64328f5239c26752
@@ -63,11 +63,11 @@
   en: 7b6edde085633c5f
   zh: caadcfe8b9364c6d
 /deepseek-ai-dsh-hooks-claude-code/model-experience/hook-provided-context/token-effect:
-  en: b70e3524b160cd63
-  zh: e1011ee18d1bf12b
+  en: eeff091438e7ddd3
+  zh: e8caa0d512a1f6b1
 /deepseek-ai-dsh-hooks-claude-code/model-experience/hook-provided-context/kv-cache-effect:
-  en: f5d5f97a153f7c70
-  zh: f681f89596f500f5
+  en: 8d1c862afd1c3686
+  zh: 7e04dd37e8237990
 /deepseek-ai-dsh-hooks-claude-code/model-experience/blocked-prompt-or-tool-outcome:
   en: 82be8d95921ef639
   zh: 11c185068ec18932

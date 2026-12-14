@@ -11,7 +11,7 @@ import { brandString } from '@deepseek-ai/dsh-brand'
 import { assertNever, deepFreeze, snapshotJsonValue } from '@deepseek-ai/dsh-util-values'
 import { scopeOf, scopeTarget } from '@deepseek-ai/dsh-scope'
 import type { Scoped } from '@deepseek-ai/dsh-scope'
-import type { Message } from '@deepseek-ai/dsh-llm'
+import type { Message, UserMessage } from '@deepseek-ai/dsh-llm'
 import { SessionLogOffset, SessionSeq } from './types.ts'
 import type { TypertLookup } from '@deepseek-ai/dsh-typert-protocol'
 import type { CreateSessionOptions, EpochHeader, PluginRecord, PluginRecordMap, PluginRecordType, PrepareSessionOptions, RequestContext, SessionEvent, SessionEventInput, SessionEventMap, SessionEventType, SessionHeader, SessionId, SessionSeedEventState, SurfaceIntent, SurfaceEventType } from './types.ts'
@@ -288,7 +288,7 @@ function snapshotAppend(
 /** Construct and validate one live event from detached inputs. */
 function createAppendEvent(snapshot: ReturnType<typeof snapshotAppend>, seq: SessionSeq): SessionEvent {
   const { type, data, surface } = snapshot
-  const event = deepFreeze({ type, seq, time: Date.now(), data, ...surface } as SessionEvent)
+  const event = deepFreeze({ type, seq, time: Date.now(), data, ...surface, ...type === 'request/http' ? { ignorable: true } : {} } as SessionEvent)
   validateSessionEventData(event, `session event "${type}" at seq ${seq}`)
   return event
 }
@@ -757,13 +757,24 @@ export class Session {
   /** {@link SurfaceManager.contentGeneration} the cache was built under. */
   private derivedGeneration = 0
 
+  private resident: UserMessage | null = null
+  private residentCursor = 0
+
+  /** @returns the most recently committed resident text, also after resume or fork. */
+  residentContext(): UserMessage | null {
+    for (; this.residentCursor < this.log.length; ++this.residentCursor) {
+      const event = this.log[this.residentCursor]
+      if (event?.type === 'request/resident-context') this.resident = event.data.message
+    }
+    return this.resident
+  }
+
   /**
    * Derive the LLM message history by walking the ordered sequences of
    * message-producing events maintained by `surfaceOp` markers. The
-   * surface is the single source of derived history: every message-producing
-   * append records its `surfaceOp`, so a raw event with no marker (a chunk, a
-   * turn boundary) is correctly absent, and a compaction `replace` deletes the
-   * shadowed nodes from the derivation. The projection rules are
+   * surface supplies compactable history; the accepted resident event, if any,
+   * contributes one user message after the leading system and developer messages.
+   * A compaction `replace` deletes only shadowed surface nodes. The projection rules are
    * {@link deriveEventMessage}, with logged message projections applied
    * without changing node membership or message identity.
    *
@@ -795,7 +806,13 @@ export class Session {
       if (msg) this.derived.push(msg)
     }
     this.derivedNodes = nodes.length
-    return [...this.derived]
+    const messages = [...this.derived]
+    const resident = this.residentContext()
+    if (resident !== null) {
+      const first = messages.findIndex(message => message.role !== 'system' && message.role !== 'developer')
+      messages.splice(first === -1 ? messages.length : first, 0, resident)
+    }
+    return messages
   }
 
   /**
@@ -848,6 +865,14 @@ export class SessionStore extends Service {
 
   constructor(ctx: Context) {
     super(ctx, 'sessions')
+    ctx.on('llm/http-writer', ({ sessionId, sessionStep, provider, model, purpose }) => {
+      const session = sessionId === undefined ? undefined : this.get(sessionId)
+      if (!session) return undefined
+      return (record) => {
+        session.append('request/http', { ...record, sessionId: session.id, ...sessionStep, provider, model,
+          ...purpose === undefined ? {} : { purpose } })
+      }
+    })
     ctx.inject(['typert'], (typeCtx) => {
       typeCtx.typert.lookups.register('session', {
         parameter: 'session',

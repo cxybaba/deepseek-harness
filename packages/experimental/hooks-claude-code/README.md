@@ -31,6 +31,8 @@ Mount this package, point `configPath` at your hook config, and the hooks you al
 
 ### When to choose it
 
+When [shell-env](../../shell/shell-env/README.md) is mounted, root-session hooks also receive its `rootEnvAllowlist` overlay. Hook-specific `CLAUDE_PROJECT_DIR` takes precedence.
+
 Use it when you own a Claude Code `hooks.json` (or a settings file whose `hooks` key holds the config) and its command hooks should gate prompts, tools, and turns. Skip it for behavior with no Claude Code equivalent: a native plugin has the full harness API, while this bridge runs only the reference tool's command-hook subset.
 
 ### Smallest working setup
@@ -46,6 +48,7 @@ Use it when you own a Claude Code `hooks.json` (or a settings file whose `hooks`
 | Field | Default | Meaning |
 |---|---|---|
 | `configPath` | required | Path to a `hooks.json` or a settings file whose `hooks` key holds the config |
+| `submitContextMode` | `append` | `append` adds the complete UserPromptSubmit context after this input. `resident` retains one user message before ordinary history; changed output replaces it on the accepted request. Empty output keeps it. |
 | `pluginRoot` | — | Replaces `${CLAUDE_PLUGIN_ROOT}` in command strings |
 | `projectDir` | session workspace | Replaces `${CLAUDE_PROJECT_DIR}` and sets the `CLAUDE_PROJECT_DIR` env var |
 | `defaultTimeoutMs` | `600,000` | Per-hook timeout when a hook sets none (the Claude Code default) |
@@ -68,6 +71,7 @@ The generated [configuration catalog](../../../docs/config-catalog.md#deepseek-a
 ### How hooks run and fail
 
 - Hooks run in the agent's current Session directory; `pwd`, payload `cwd`, and relative paths agree.
+- For a local subagent, stdin includes `dsh_parent_session_id` from its Session header (null if unknown). `UserPromptSubmit` adds `dsh_parent_input: true` only for a single relay from that parent. Hooks can bind their own per-session resources without changing the host environment; neither field is read from prompt text.
 - `${CLAUDE_PLUGIN_ROOT}` and `${CLAUDE_PROJECT_DIR}` in command strings are replaced from your config, and `CLAUDE_PROJECT_DIR` is set for every hook process.
 - One config applies to the whole process: it is read once at startup, and a relative `configPath` resolves from the directory that launched the process.
 - Hooks on the same event run one after another, in config order.
@@ -145,11 +149,11 @@ Read these pages when the package-level contract is not enough. They move from t
 
 #### Token effect
 
-No cost when hooks return no context. Hook text is data-dependent, logged, and resent in later conversation requests until compaction.
+Appended text is resent until compacted. A resident submit context has one copy per request, counts toward context pressure, and is not part of the summarized history. Empty output adds no tokens and leaves an existing resident copy in place. Changing modes does not rewrite past records.
 
 #### KV Cache effect
 
-Append-only; newly visible content follows the reusable request prefix and does not invalidate existing KV-cache entries.
+Appended text follows the existing prefix. Unchanged resident text keeps its prefix position; a replacement changes the prefix from that point. Provider cache hits are not guaranteed.
 
 ### Blocked prompt or tool outcome
 

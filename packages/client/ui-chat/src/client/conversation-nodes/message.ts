@@ -83,6 +83,9 @@ export const messageDefinition: ConversationNodeDefinition<MessageNode> = {
   kind: 'input-message',
   target: 'chat',
   match: (event) => {
+    if (event.type === 'request/resident-context' && event.data.message !== null) {
+      return { id: String(event.data.message.id), role: 'start' }
+    }
     if (event.type === 'user/message') {
       return isAppendSurfaceEvent(event) && !isCompactionCheckpoint(event)
         ? { id: String(event.data.id), role: 'start' }
@@ -92,6 +95,7 @@ export const messageDefinition: ConversationNodeDefinition<MessageNode> = {
   },
   start: (_context, match, reader) => {
     const event = match.event
+    if (event.type === 'request/resident-context' && event.data.message !== null) return contextMessage(event, event.data.message)
     if (event.type !== 'user/message') throw new Error('input-message start requires user/message')
     if (event.data.source.kind !== 'user') {
       const nextTurn = reader.previous<InboxState>('inbox-next-turn')?.state

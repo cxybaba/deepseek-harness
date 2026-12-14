@@ -32,6 +32,18 @@ function meter(values: Record<string, unknown>, translate: ContextMeterProps['t'
 }
 
 describe('ContextMeter', () => {
+  it('keeps the accepted mode visible even before a provider reports occupancy', () => {
+    const info = { mode: 'resident', bytes: 60000, tokens: 15000 }
+    const view = meter({ contextBreakdown: { ...BREAKDOWN, submitContext: info } })
+    expect(view.getByText('常驻上下文')).toBeTruthy()
+    view.unmount()
+    const ready = meter({
+      contextPressure: { pressureTokens: 20_000, contextWindow: 100_000 },
+      contextBreakdown: { ...BREAKDOWN, submitContext: info },
+    })
+    fireEvent.click(ready.getByRole('button', { name: '上下文已用 20% · 常驻上下文' }))
+    expect(ready.getByRole('dialog').textContent).toContain('60000 字节 · 约 15K tokens')
+  })
   it('computes occupancy only when both a numerator and capacity are known', () => {
     expect(contextOccupancy({ pressureTokens: 32_000, projectedTokens: 6_000, contextWindow: 128_000 }))
       .toEqual({ percent: 5, usedTokens: 6_000, contextWindow: 128_000 })

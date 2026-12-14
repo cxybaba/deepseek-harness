@@ -7,6 +7,7 @@ import type {
   LlmCallConfig,
   LlmCallConfigAdapterDefaults,
   LlmFailure,
+  ModelHttpRecord,
   SystemMessage,
   SystemPromptUpdate,
   TokenUsage,
@@ -300,6 +301,8 @@ export type RequestHeaderReason = 'initial' | 'resume' | 'change' | 'series'
  * compact raw streams so persistence stores one durable settlement per attempt.
  */
 export interface SessionEventMap {
+  /** Ignorable wire diagnostics, never a model-visible message. */
+  'request/http': ModelHttpRecord & { sessionId: SessionId; provider: string; model: string; purpose?: string; turn?: number; step?: number }
   /**
    * Opens turn `turn` before the loop claims queued input or runs pre-step.
    * Rejection, empty input, cancellation, or failure may close it with no
@@ -420,6 +423,8 @@ export interface SessionEventMap {
    * prepared call's capabilities determine adapter representation.
    */
   'request/context': RequestContext
+  /** Replaces the user-level text preceding ordinary history, outside compactable ranges. Null releases it. */
+  'request/resident-context': { message: UserMessage | null }
   /**
    * Separates inherited or restored history from later lifecycle-owned work.
    * This log-only marker need not be at {@link Session.firstLiveSeq}: a fork

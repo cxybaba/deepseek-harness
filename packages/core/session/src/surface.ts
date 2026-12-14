@@ -168,6 +168,15 @@ export function validateSessionEventData(
   subject: string,
 ): void {
   const data: unknown = event.data
+  if (event.type === 'request/resident-context') {
+    const message = isRecord(data) ? data['message'] : undefined
+    if (message !== null && (!isRecord(message) || message['role'] !== 'user' || typeof message['id'] !== 'string'
+      || !isRecord(message['source']) || typeof message['source']['kind'] !== 'string'
+      || !Array.isArray(message['content']) || message['content'].length === 0
+      || !message['content'].every((block: unknown) => isRecord(block) && block['type'] === 'text' && typeof block['text'] === 'string'))) {
+      throw new Error(`${subject} requires a user-level resident text message or null`)
+    }
+  }
   if (SURFACE_EVENT_TYPES.has(event.type) && isRecord(data)) {
     const message = event.type === 'user/message' ? data : data['message']
     if (isRecord(message)) {

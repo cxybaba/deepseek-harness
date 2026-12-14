@@ -7,6 +7,9 @@
  */
 
 import { Context } from '@deepseek-ai/cordis'
+import Schema from '@deepseek-ai/schemastery'
+import { isAbsolute } from 'node:path'
+import { httpTraceDecorator, type ModelHttpRecord } from './http-trace.ts'
 import { Remote, RemoteError, TypertRemoteService } from '@deepseek-ai/dsh-typert-protocol'
 import { deepFreeze } from '@deepseek-ai/dsh-util-values'
 import type {
@@ -42,6 +45,7 @@ import {
 import type { FileAttachmentRef, ImageAttachmentRef, ImageRequestTarget } from '@deepseek-ai/dsh-attachment'
 
 export * from './attribution.ts'
+export type { ModelHttpRecord } from './http-trace.ts'
 export * from './brand.ts'
 export * from './error.ts'
 export type * from './types.ts'
@@ -63,6 +67,11 @@ declare module '@deepseek-ai/cordis' {
   }
 
   interface Events {
+    /** Select the diagnostic writer for this dispatch's live Session.
+     * @param options - call identity, including the loop position when applicable.
+     * @mode bail
+     */
+    'llm/http-writer'(options: GenerateOptions): ((record: ModelHttpRecord) => void) | undefined
     /**
      * Waterfall around every streaming model call (retry, replay, routing).
      * Bound to the {@link LlmRuntime}; call `next()` to reach the resolved
@@ -329,11 +338,18 @@ export interface DirectoryRegistrationHandle {
   replace(entries: readonly LlmConfigurableProvider[]): void
 }
 
+/** Local storage for opt-in analysis of model HTTP bodies. */
+export interface Config {
+  /** Private absolute directory; unset keeps only the request size and digest. */
+  httpBodyDirectory?: string
+}
+
 /**
  * The abstract `llm` service: an adapter registry plus a streaming model-call
  * API, interceptable via the `llm/stream` waterfall.
  */
 export class LlmRuntime extends TypertRemoteService {
+  static Config: Schema<Config> = Schema.object({ httpBodyDirectory: Schema.string() })
   private adapters = new Map<string, AdapterRegistration>()
   private directory = new Map<string, LlmConfigurableProvider>()
   private discoveries = new Map<
@@ -341,8 +357,11 @@ export class LlmRuntime extends TypertRemoteService {
     (request: LlmModelDiscoveryRequest, signal?: AbortSignal) => Promise<readonly LlmDiscoveredModel[]>
   >()
 
-  constructor(ctx: Context) {
+  constructor(ctx: Context, private readonly traceConfig: Config = {}) {
     super(ctx, 'llm')
+    if (traceConfig.httpBodyDirectory !== undefined && !isAbsolute(traceConfig.httpBodyDirectory)) {
+      throw new TypeError('llm.httpBodyDirectory must be an absolute directory')
+    }
   }
 
   /** Notify topology observers without letting one broken listener veto the commit. */
@@ -1114,7 +1133,24 @@ export class LlmRuntime extends TypertRemoteService {
         }
         if (Object.isFrozen(resolvedOptions)) deepFreeze(projectedOptions)
       }
-      const stream = dispatch(this.forAdapter(projectedOptions, adapter))
+      let outgoing = this.forAdapter(projectedOptions, adapter)
+      if (options.sessionId !== undefined) {
+        const warn = () => this.ctx.logger.warn('Model HTTP observation lost')
+        try {
+          const writer = this.ctx.bail('llm/http-writer', options)
+          if (writer) {
+            const root = this.traceConfig.httpBodyDirectory
+            const traced = {
+              ...outgoing,
+              wrapModelFetch: httpTraceDecorator(writer, warn, root ? { root, sessionId: options.sessionId } : undefined),
+            }
+            outgoing = Object.isFrozen(outgoing) ? Object.freeze(traced) : traced
+          }
+        } catch (_diagnosticSetupFailed) {
+          warn()
+        }
+      }
+      const stream = dispatch(outgoing)
       iterator = stream[Symbol.asyncIterator]()
     } catch (error: unknown) {
       yield adapterFailureChunk(error, options.signal)

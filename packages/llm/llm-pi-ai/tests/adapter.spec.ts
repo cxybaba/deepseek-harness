@@ -117,8 +117,14 @@ describe('PiAiAdapter provider routing', () => {
   it('resolves a catalog model dynamically and uses a private endpoint', async () => {
     const server = await mockServer([{ events: textEvents }])
     const ctx = await harness(server.url)
+    const bodies: unknown[] = []
     const result = await assemble(ctx, {
       model: 'deepseek-flash',
+      wrapModelFetch: (api, next) => (input, init) => {
+        expect(api).toBe('openai-completions')
+        bodies.push(JSON.parse(String(init?.body)))
+        return next(input, init)
+      },
       messages: [createUserMessage({
         content: [{ type: 'text', text: 'hi' }],
         source: { kind: 'model', provider: 'deepseek-official', model: 'deepseek-v4-flash' },
@@ -128,6 +134,7 @@ describe('PiAiAdapter provider routing', () => {
     expect(result.finish).toEqual({ kind: 'stop' })
     expect(result.usage).toEqual({ inputTokens: 3, outputTokens: 1, totalTokens: 4 })
     expect(server.paths).toEqual(['/chat/completions'])
+    expect(bodies).toEqual(server.requests)
   })
 
   it('keeps prepared model metadata and dispatch on one profile snapshot', async () => {

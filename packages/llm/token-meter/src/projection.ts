@@ -65,6 +65,8 @@ export interface ContextBreakdownProjection {
   toolsTokens: number
   /** Heuristic tokens of every other visible surface node. */
   messageTokens: number
+  /** Last tagged prompt-submit admission, excluding the text itself. */
+  submitContext?: { mode: 'append' | 'resident'; bytes: number; tokens: number } | undefined
 }
 
 declare module '@deepseek-ai/dsh-session-projection/types' {

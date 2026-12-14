@@ -147,7 +147,8 @@ export class DeepSeekAdapter<C extends Connection = Connection> extends LlmAdapt
             ? [MESSAGES_TOOL_CHANGES_BETA]
             : [],
         ]
-        const response = await fetch(`${messagesApiRoot(connection.baseURL)}/messages`, {
+        const send = options.wrapModelFetch?.('/v1/messages', fetch) ?? fetch
+        const response = await send(`${messagesApiRoot(connection.baseURL)}/messages`, {
           method: 'POST', signal: live, body: extensions.payload, redirect: 'error',
           headers: {
             ...attributionHeaders(),

@@ -66,3 +66,23 @@
 .toolChanges {
   white-space: nowrap;
 }
+
+.badge {
+  flex: none;
+  margin: 0 8px;
+  padding: 0 6px;
+  border-radius: var(--dsw-radius-md);
+  background: var(--dsw-alias-markdown-code-block);
+  color: var(--dsw-alias-label-secondary);
+  font-weight: 500;
+  line-height: 18px;
+}
+
+.badge[data-mode='resident'] {
+  color: var(--dsw-alias-brand-primary-new-colorprimary-new-color);
+}
+
+.origin {
+  margin-bottom: 6px;
+  color: var(--dsw-alias-label-secondary);
+}

@@ -23,6 +23,7 @@ const breakdownSchema = z.object({
   systemTokens: tokenCount,
   toolsTokens: tokenCount,
   messageTokens: tokenCount,
+  submitContext: z.object({ mode: z.enum(['append', 'resident']), bytes: tokenCount, tokens: tokenCount }).optional(),
 }).strict()
 
 /** One surviving `system/message` node and its heuristic price. */
@@ -46,6 +47,7 @@ const claimSchema = z.object({
 /** Plain-JSON checkpoint: surviving system prices, the surface total, and an armed claim. */
 const contextBreakdownStateSchema = z.object({
   systems: z.array(systemNodeSchema),
+  residentTokens: tokenCount.optional(),
   surfaceTokens: tokenCount,
   claim: claimSchema.optional(),
   breakdown: breakdownSchema,
@@ -121,7 +123,7 @@ function withTotals(state: ContextBreakdownState, totals: SurfaceTotals): Contex
   const messageTokens = Math.max(0, surfaceTokens - systemTokens)
   const breakdown = systemTokens === state.breakdown.systemTokens && messageTokens === state.breakdown.messageTokens
     ? state.breakdown
-    : { systemTokens, toolsTokens: state.breakdown.toolsTokens, messageTokens }
+    : { ...state.breakdown, systemTokens, messageTokens }
   return { ...state, systems: totals.systems, surfaceTokens, breakdown }
 }
 
@@ -143,7 +145,7 @@ function withoutClaim(state: ContextBreakdownState): ContextBreakdownState {
  */
 export const contextBreakdownProjectionDefinition = {
   key: 'contextBreakdown',
-  stateVersion: 7,
+  stateVersion: 8,
   stateSchema: contextBreakdownStateSchema,
   init: (): ContextBreakdownState => ({
     systems: [],
@@ -164,7 +166,28 @@ export const contextBreakdownProjectionDefinition = {
       }
     }
     // A claim prices only the event immediately after its metering event.
-    const unclaimed = withoutClaim(state)
+    let unclaimed = withoutClaim(state)
+    const submitted = event.type === 'request/resident-context' ? event.data.message
+      : event.type === 'user/message' && event.surfaceOp === 'append' ? event.data : undefined
+    if (event.type === 'request/resident-context' && submitted === null) {
+      const { submitContext: _old, ...breakdown } = unclaimed.breakdown
+      unclaimed = { ...unclaimed, breakdown }
+    } else if (submitted != null && String(submitted.source.kind) === 'hooks-claude-code' && 'submitContextMode' in submitted.source) {
+      const mode = submitted.source.submitContextMode
+      if (mode === 'append' || mode === 'resident') {
+        const bytes = submitted.content.reduce((n, b) => n + (b.type === 'text' ? Buffer.byteLength(b.text) : 0), 0)
+        unclaimed = {
+          ...unclaimed,
+          breakdown: { ...unclaimed.breakdown, submitContext: { mode, bytes, tokens: estimateMessage(submitted) } },
+        }
+      }
+    }
+    if (event.type === 'request/resident-context') {
+      const tokens = event.data.message === null ? 0 : estimateMessage(event.data.message)
+      return withTotals({ ...unclaimed, residentTokens: tokens }, {
+        systems: state.systems, surfaceTokens: state.surfaceTokens + tokens - (state.residentTokens ?? 0),
+      })
+    }
     if (event.type === 'request/header') {
       const toolsTokens = estimateToolsTokens(canonicalHeader(event.data.header))
       return toolsTokens === unclaimed.breakdown.toolsTokens

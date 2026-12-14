@@ -132,9 +132,10 @@ contextPressure(session: Session): Pick<ContextPressureProjection, 'pressureToke
  *
  * @param session - session to replay through its current durable tail.
  * @param requestHeader - optional effective request envelope replacing the latest logged header.
+ * @param proposedResident - uncommitted resident text for a pre-step pressure check; null clears it.
  * @returns a detached deeply immutable pressure and surface measurement.
  */
-measure(session: Session, requestHeader?: EpochHeader): TokenMeasurement
+measure(session: Session, requestHeader?: EpochHeader, proposedResident?: UserMessage | null): TokenMeasurement
 
 /**
  * Heuristically price one model-visible message (instance face of the pure
@@ -145,7 +146,7 @@ measure(session: Session, requestHeader?: EpochHeader): TokenMeasurement
 estimateMessage(message: Message): number
 ```
 
-Types: [EpochHeader](session.zh.md) · [Message](llm-streaming.zh.md) · [Session](session.zh.md)
+Types: [EpochHeader](session.zh.md) · [Message](llm-streaming.zh.md) · [Session](session.zh.md) · [UserMessage](session.zh.md)
 
 Source: [`packages/llm/token-meter/src/index.ts`](../../packages/llm/token-meter/src/index.ts)
 <!-- END GENERATED cordis-surface -->

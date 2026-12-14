@@ -171,6 +171,8 @@ The model receives derived messages, including initial system instructions and a
 
 System text and schemas are paid again on every step, and retained system additions remain until the next model attempt after compaction consolidates them at the head. Per-agent scoping chooses contributions, while the assembly waterfall can alter their presentation.
 
+The step's `retainedContext` names user-message sources needed on every attempt. A visible source stays in place; if compaction removes it, the loop records a fresh copy before deriving the request. A newly admitted message of the same source supersedes the earlier one for retries.
+
 #### KV Cache effect
 
 Changed sections append without rewriting earlier messages. Compaction replaces the selected range with a summary; the next model attempt consolidates current instructions at the head. Adapter serialization determines whether the wire prefix remains identical; native in-history updates and pi-ai reminders preserve it, while a combined top-level system field changes it. Tool declaration changes have their own cache effects.

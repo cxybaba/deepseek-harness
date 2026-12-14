@@ -287,6 +287,13 @@ Registry (`ctx.shellEnv`) for trusted, per-execution `DSH_*` variables. The name
 
 ```ts cordis-catalog
 /**
+ * Select deployment-approved host variables for a root-session command. Never copy root identity to a child or an agentless call.
+ * @param agent - agent that owns this shell command or hook, if any.
+ * @returns explicit shell environment overrides, or undefined if nothing is forwarded.
+ */
+rootEnv(agent: ToolExecution['agent']): Record<string, string> | undefined
+
+/**
  * Register one environment contributor. Names and keys are unique; built-in
  * keys are reserved. Registration is disposed with the calling plugin fiber.
  * @param contributor - declared key ownership and per-execution resolver.

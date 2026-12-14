@@ -17,6 +17,7 @@ import { scopeTarget } from '@deepseek-ai/dsh-scope'
 import { brandString } from '@deepseek-ai/dsh-brand'
 import SubagentRuntime, { type SubagentRunId } from '@deepseek-ai/dsh-subagent'
 import * as HooksClaude from '@deepseek-ai/dsh-hooks-claude-code'
+import * as ShellEnv from '@deepseek-ai/dsh-shell-env'
 import { MockAdapter, textResponse, toolCallResponse } from '../../../core/agent-loop/tests/mock-adapter.ts'
 
 /**
@@ -56,6 +57,7 @@ async function harnessWithFiber(
   configDir: string,
   adapter: MockAdapter,
   beforeHooks?: (ctx: Context) => void,
+  submitContextMode?: 'append' | 'resident',
 ): Promise<{ ctx: Context; hooks: Fiber }> {
   const ctx = new Context()
   provideWorkingDirectoryFixture(ctx)
@@ -64,7 +66,7 @@ async function harnessWithFiber(
   await ctx.plugin(LocalSubprocessRuntime)
   await ctx.plugin(LocalBashExecutor, { timeoutMs: 10_000 })
   beforeHooks?.(ctx)
-  const hooks = await ctx.plugin(HooksClaude, { configPath: join(configDir, 'hooks.json') })
+  const hooks = await ctx.plugin(HooksClaude, { configPath: join(configDir, 'hooks.json'), ...submitContextMode && { submitContextMode } })
   ctx.llm.registerAdapter(['mock'], adapter)
   return { ctx, hooks }
 }
@@ -122,6 +124,38 @@ describe('unmatched hooks and directory recovery', () => {
 })
 
 describe('hooks-claude-code bridge — UserPromptSubmit', () => {
+  it('attributes parent relays and Stop to the child regardless of identical prompt text', async () => {
+    const dir = writeConfig({})
+    const capture = (point: string) => [{ hooks: [{ type: 'command', command: `cat > "${dir}/${point}"; printf '%s:%s' "\${TEST_ROUTE_KEY-unset}" "\${TEST_ROUTE_KEY_SECRET-unset}" > "${dir}/${point}.env"` }] }]
+    writeFileSync(join(dir, 'hooks.json'), JSON.stringify({ hooks: { UserPromptSubmit: capture('submit'), Stop: capture('stop') } }))
+    const ctx = await harness(dir, new MockAdapter(Array.from({ length: 4 }, () => textResponse('ok'))))
+    try {
+      vi.stubEnv('TEST_ROUTE_KEY', 'root')
+      vi.stubEnv('TEST_ROUTE_KEY_SECRET', 'secret')
+      await ctx.plugin(ShellEnv, { rootEnvAllowlist: ['TEST_ROUTE_KEY'] })
+      const options = { provider: 'mock', model: 'mock' }
+      const parent = await ctx.agentLoop.create(brandString<SessionId>('parent'), options)
+      const child = (await ctx.agents.create({ sessionId: brandString<SessionId>('child'), agentOptions: options,
+        meta: { parentSession: parent.id, origin: 'subagent' } })).agent
+      for (const [recipient, sender] of [[parent, parent], [child, parent], [child, child]] as const) {
+        recipient.followup(createUserMessage({ content: [{ type: 'text', text: 'identical input' }],
+          source: { kind: 'agent-message', form: 'relay', senderSessionId: sender.id } }))
+        await recipient.whenIdle()
+        const submit = JSON.parse(readFileSync(join(dir, 'submit'), 'utf8'))
+        const stop = JSON.parse(readFileSync(join(dir, 'stop'), 'utf8'))
+        for (const point of ['submit', 'stop']) {
+          expect(readFileSync(join(dir, `${point}.env`), 'utf8')).toBe(recipient === child ? 'unset:unset' : 'root:unset')
+        }
+        for (const payload of [submit, stop]) {
+          expect(payload.session_id).toBe(recipient.id)
+          expect(payload.dsh_parent_session_id).toBe(recipient === child ? parent.id : undefined)
+        }
+        expect(submit.dsh_parent_input).toBe(recipient === child && sender === parent ? true : undefined)
+        expect(stop.dsh_parent_input).toBeUndefined()
+      }
+    } finally { vi.unstubAllEnvs(); await ctx.fiber.dispose() }
+  })
+
   it('a UserPromptSubmit hook that exits 2 closes a blocked turn without a step', async () => {
     // UserPromptSubmit ignores its malformed matcher field, then exit 2 blocks
     // with the reason on stderr.
@@ -162,7 +196,28 @@ describe('hooks-claude-code bridge — UserPromptSubmit', () => {
     // The injected context reached the model and is recorded with the plugin source.
     expect(JSON.stringify(adapter.requests[0]!.messages)).toContain('remember: be brief')
     const ctxMsg = events(agent).find(e => e.type === 'user/message' && e.data.source.kind !== 'user')
-    expect(ctxMsg?.type === 'user/message' && ctxMsg.data.source).toEqual({ kind: 'hooks-claude-code' })
+    expect(ctxMsg?.type === 'user/message' && ctxMsg.data.source).toEqual({ kind: 'hooks-claude-code', submitContextMode: 'append' })
+  })
+
+  it('retains one accepted user prefix across A/A/B, empty and rejected outputs', async () => {
+    const dir = writeConfig({})
+    const script = join(dir, 'submit.sh')
+    writeFileSync(join(dir, 'hooks.json'), JSON.stringify({ hooks: { UserPromptSubmit: [{ hooks: [{ type: 'command', command: `bash "${script}"` }] }] } }))
+    const adapter = new MockAdapter(Array.from({ length: 4 }, () => textResponse('ok')))
+    const { ctx } = await harnessWithFiber(dir, adapter, undefined, 'resident')
+    try {
+      const agent = await ctx.agentLoop.create(brandString<SessionId>('prefix'), { provider: 'mock', model: 'mock' })
+      for (const output of ['A', 'A', 'B', 'reject', '']) {
+        writeFileSync(script, output === 'reject' ? 'exit 2' : output === '' ? 'exit 0' : `echo '{"hookSpecificOutput":{"hookEventName":"UserPromptSubmit","additionalContext":"${output}"}}'`)
+        agent.followup(createUserMessage({ content: [{ type: 'text', text: 'task' }], source: { kind: 'user' } }))
+        await agent.whenIdle()
+      }
+      expect(adapter.requests.map(r => r.messages.filter(m => m.source?.kind === 'hooks-claude-code').map(m => [m.role, m.content])))
+        .toEqual(['A', 'A', 'B', 'B'].map(text => [['user', [{ type: 'text', text }]]]))
+      for (const request of adapter.requests) expect(request.messages.find(m => m.role === 'user')?.source?.kind).toBe('hooks-claude-code')
+      expect(events(agent).filter(e => e.type === 'request/resident-context')).toHaveLength(2)
+      expect(events(agent).filter(e => e.type === 'user/message' && e.data.source.kind === 'hooks-claude-code')).toHaveLength(0)
+    } finally { await ctx.fiber.dispose() }
   })
 })
 

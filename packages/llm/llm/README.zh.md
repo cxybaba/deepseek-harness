@@ -27,7 +27,9 @@ kind: "package-reference"
 
 `listModels` 描述目录驱动界面提供的模型。核心解析与流式调用仍可接受未列出的 ID。GUI 的模型选择与提交要求模型出现在目录中，`isModelInCatalog(provider, model)` 判断这一点；供 GUI 使用的适配器必须实现 `listModels`，公布其可用模型。基类实现返回空列表，因此不向 GUI 提供模型。条目可选的 `badge` 包含选择器文字（单一文字，或以小写语言 id 为键且包含 `en` 的译文）和 `neutral`、`info`、`success` 或 `warning` 语调；`resolveModelInfo` 不返回它，模型请求也不携带它。 提供方在公布的目录变化时发出 `llm/models-updated(provider)`；客户端重新加载完整目录，省略的角标也随之清除。
 
-任何调用模型提供方的组合——agent loop（智能体循环）、会话标题生成器、压缩（compaction）摘要器——都会通过本服务流式发起请求。与至少一个提供方适配器一起挂载它；服务本身没有任何配置，也不包含提供方协议代码。
+调用模型的组合都通过本服务流式发起请求，至少需挂载一个提供方适配器。对于活跃会话，适配器在生成请求的发送处使用 `options.wrapModelFetch?.(静态接口名, fetch) ?? fetch`，不包装鉴权、搜索、文件或目录查询。每次 fetch 在会话轨迹中留下 `request/http` 发送和响应头或传输失败记录，以 `(callId, attempt)` 配对。收到响应头并不代表流已完成；没有记录也不代表没有请求。
+
+对于字符串请求体，事件记录其 UTF-8 字节数和 SHA-256，不解析正文。将 `httpBodyDirectory` 设为私有绝对目录，可将实际字节另存为 `<sha256(sessionId)>/<callId>.<attempt>.body`。同名 `.response` 保存 fetch 交付的响应体字节（包括 SSE），不含 TLS 或 HTTP 分帧；`.response.partial` 表示未记录到流结束。不保存请求头、响应头或配置中的 URL。正文可能敏感，应保存在共享目录之外，不再需要时删除。不读取流式上传正文。不能注入生成 fetch 的 SDK 和 WebSocket 路由不提供 HTTP 证据。
 
 使用 `import type` 从 `@deepseek-ai/dsh-llm/types` 或包根入口导入消息、工具调用、提供方请求、尝试和推理强度标识符类型。通过 `@deepseek-ai/dsh-brand` 的 `brandString<IdentifierType>(value)` 为字符串添加品牌；此操作保留原字符串，不执行校验。
 

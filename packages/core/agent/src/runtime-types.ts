@@ -10,7 +10,7 @@ import type { Scoped } from '@deepseek-ai/dsh-scope'
 import type {
   LlmAttemptId, LlmCallConfig, LlmFailure, MessageId, ReasoningEffortId, ResolvedRetryPolicy, StreamChunk,
 } from '@deepseek-ai/dsh-llm'
-import type { AgentCancelCause, Session, SessionSeq, UserMessage } from '@deepseek-ai/dsh-session'
+import type { AgentCancelCause, Session, SessionEvent, SessionSeq, UserMessage } from '@deepseek-ai/dsh-session'
 export type { AgentCancelCause } from '@deepseek-ai/dsh-session'
 import type { Agent, InboxTarget, ModelSelection } from './types.ts'
 export type { Agent } from './types.ts'
@@ -141,6 +141,10 @@ export type PreStepDecision =
   | {
     kind: 'enter'
     messages: UserMessage[]
+    /** Optional change to the session's resident user text; omission retains the current value. */
+    residentContext?: UserMessage | null
+    /** Context sources to keep visible for this step's attempts: a prior user event or a message in the accepted batch. */
+    retainedContext?: Readonly<Record<string, SessionEvent<'user/message'> | 'admitted'>>
     /** Start a distinct model-message series before this step's admitted messages. */
     startsRequestSeries?: true
   }

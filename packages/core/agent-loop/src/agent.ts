@@ -23,6 +23,7 @@ import {
   LlmError,
   createAssistantMessage,
   createDeveloperMessage,
+  createUserMessage,
   errorChain,
   markAgentLoopRequest,
 } from '@deepseek-ai/dsh-llm'
@@ -60,17 +61,13 @@ type Phase =
 
 type StepEndReason = Extract<TurnEndReason, { kind: 'completed' | 'max-tokens' }>
 
-type PreparedStep =
-  | { kind: 'reject' }
-  | {
-    kind: 'enter'
-    messages: UserMessage[]
-    startsRequestSeries?: true
+type PreparedStep = Extract<PreStepDecision, { kind: 'reject' }>
+  | (Extract<PreStepDecision, { kind: 'enter' }> & {
     assembly: PromptAssembly
     selection: Readonly<ModelSelection>
     /** Entries the step declared; its tool batch and program calls execute only these. */
     toolStep: ToolStep
-  }
+  })
 
 /** Remove adapter-derived values before plugins propose the next request config. */
 function requestProposal(header: EpochHeader): LlmCallConfig {
@@ -426,6 +423,7 @@ export class ReactLoopAgent implements Agent {
     signal.throwIfAborted()
 
     const { assembly } = decision
+    const retained = new Map(Object.entries(decision.retainedContext ?? {}))
     let firstAttempt = true
     while (true) {
       const { config, preparedCall } = await this.prepareRequest(turn, step, decision.selection, signal)
@@ -435,11 +433,23 @@ export class ReactLoopAgent implements Agent {
       const sections = renderContextSections(currentContext)
       const context = this.runtimeContext.project(sections)
       signal.throwIfAborted()
-      const startsRequestSeries = firstAttempt && decision.startsRequestSeries === true
+      const startsRequestSeries = firstAttempt && (decision.startsRequestSeries === true || decision.residentContext !== undefined)
       let contextAdmitted = false
       // A retry writes only the rebuild that an intervening compaction requires.
       for (const { message, intent } of assembly.systemUpdates(!firstAttempt)) {
         this.session.append('system/message', { turn, step, message }, intent)
+      }
+      if (firstAttempt && decision.residentContext !== undefined) {
+        this.session.append('request/resident-context', { message: decision.residentContext })
+      }
+      for (const [kind, event] of retained) {
+        if (event === 'admitted' || this.session.surface.nodes.includes(event.seq)) continue
+        if (firstAttempt && decision.messages.some(message => message.source.kind === kind)) continue
+        const { source, content } = event.data
+        const restored = this.session.append('user/message', createUserMessage({ source, content }), {
+          surfaceOp: 'append', sourceEventSeqs: [event.seq],
+        })
+        retained.set(kind, restored)
       }
       if (firstAttempt) {
         for (const message of decision.messages) {
@@ -449,7 +459,8 @@ export class ReactLoopAgent implements Agent {
               contextAdmitted = true
             }
           } else {
-            this.session.append('user/message', message, { surfaceOp: 'append' })
+            const admitted = this.session.append('user/message', message, { surfaceOp: 'append' })
+            if (retained.has(message.source.kind)) retained.set(message.source.kind, admitted)
           }
         }
       }
@@ -719,6 +730,7 @@ export class ReactLoopAgent implements Agent {
       toolHistory: session.toolHistory(),
       ...header.tools !== undefined ? { tools: header.tools } : {},
       sessionId: this.session.id,
+      sessionStep: Object.freeze({ ...position }),
       signal,
     }))
     return request

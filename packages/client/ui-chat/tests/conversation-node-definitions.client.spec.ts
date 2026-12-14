@@ -240,6 +240,20 @@ function toolResult(callId: string, text: string, isError = false) {
 }
 
 describe('built-in conversation node Definitions', () => {
+  it('keeps historical resident versions and append admissions separate, and does not render a clear as content', () => {
+    const record = (id: string, mode: 'append' | 'resident') => ({ ...textMessage(id, id), source: { kind: 'hooks-claude-code', submitContextMode: mode } })
+    const current = snapshot(assembler([
+      at(0, 'request/resident-context', { message: record('A', 'resident') }),
+      at(1, 'request/resident-context', { message: record('B', 'resident') }),
+      at(2, 'request/resident-context', { message: null }),
+      at(3, 'user/message', record('C', 'append'), { surfaceOp: 'append' }),
+    ]))
+    const visible = current.order.map(key => current.nodes.get(key)?.data)
+    expect(visible).toHaveLength(3)
+    for (const [index, [text, mode]] of [['A', 'resident'], ['B', 'resident'], ['C', 'append']].entries()) {
+      expect(visible[index]).toMatchObject({ kind: 'context', content: [{ type: 'text', text }], source: { submitContextMode: mode } })
+    }
+  })
   it.each(['replay', 'live', 'prepend'] as const)('shows ordinary Context and developer tool changes in Chat order (%s)', (mode) => {
     const entries = [
       at(0, 'request/header', { reason: 'initial', header: {

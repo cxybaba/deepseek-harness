@@ -399,6 +399,10 @@ type PreStepDecision =
   | {
     kind: 'enter'
     messages: UserMessage[]
+    /** Optional change to the session's resident user text; omission retains the current value. */
+    residentContext?: UserMessage | null
+    /** Context sources to keep visible for this step's attempts: a prior user event or a message in the accepted batch. */
+    retainedContext?: Readonly<Record<string, SessionEvent<'user/message'> | 'admitted'>>
     /** Start a distinct model-message series before this step's admitted messages. */
     startsRequestSeries?: true
   }

@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useMemo, useState } from 'react'
 import type { ChatViewSlotProps } from '../contract/slots.ts'
 import { DisclosureRow, IconBrowseOutlineRegular, IconContextInjectionOutlineRegular, ReferenceIconRegular } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { ContextMessageNode } from '../contract/snapshot.ts'
@@ -30,6 +30,11 @@ export interface ContextInjectionRowProps {
  */
 export function ContextInjectionRow({ content, source, producer, form, t }: ContextInjectionRowProps) {
   const [open, setOpen] = useState(false)
+  const mode = typeof source === 'object' && source !== null && 'kind' in source && source.kind === 'hooks-claude-code'
+    && 'submitContextMode' in source && (source.submitContextMode === 'resident' || source.submitContextMode === 'append')
+    ? source.submitContextMode : null
+  const bytes = useMemo(() => mode === null ? 0 : content.reduce((n, block) => n + (block.type === 'text'
+    ? new TextEncoder().encode(block.text).byteLength : 0), 0), [mode, content])
   // Resolved rather than declared: a form whose fields are unreadable renders
   // the opaque body, and the marker must say what the row actually shows.
   const { rendered, summary, body } = contextBody(form, { content, source, t })
@@ -55,7 +60,12 @@ export function ContextInjectionRow({ content, source, producer, form, t }: Cont
         : <IconContextInjectionOutlineRegular size={14} />}
       chevronClassName={css.chevron}
       title={single !== undefined ? t(single.type === 'tool-addition' ? 'message.toolAdded' : 'message.toolRemoved', { name: single.toolName }) : t(toolBlocks !== undefined ? 'message.toolsUpdated' : producer.role === 'recall' ? 'message.contextRecall' : 'message.contextInjection')}
-      collapsedContent={toolSummary !== null ? (
+      collapsedContent={mode !== null ? (
+        <>
+          <span className={css.badge} data-mode={mode}>{t(mode === 'resident' ? 'message.context.resident' : 'message.context.append')}</span>
+          <span className={css.summary}>{t('message.context.textBytes', { bytes })}</span>
+        </>
+      ) : toolSummary !== null ? (
         <>
           <span className={css.sep} aria-hidden />
           <span className={css.summary}>{toolSummary}</span>
@@ -82,6 +92,7 @@ export function ContextInjectionRow({ content, source, producer, form, t }: Cont
       onToggle={() => { setOpen(value => !value) }}
     >
       <div className={css.body} data-context-injection-body data-context-form={rendered ?? undefined}>
+        {mode !== null && <div className={css.origin}>{t('message.context.origin', { event: 'UserPromptSubmit', placement: t(mode === 'resident' ? 'message.context.pinnedPlacement' : 'message.context.tailPlacement') })}</div>}
         {toolBlocks === undefined ? body : (
           <div className={css.toolChanges}>
             {added.length > 0 && <div>{t('message.toolsAdded', { names: added.join(', ') })}</div>}

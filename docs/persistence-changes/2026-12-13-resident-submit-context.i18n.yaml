@@ -1,0 +1,28 @@
+# Bilingual-pair consistency record for 2026-12-13-resident-submit-context.md (docs/i18n/README.md): per heading
+# section, a hash of its English and Chinese blocks outside code blocks and generated regions.
+# After editing either side, bring the other along and re-record with:
+#   pnpm run verify-translation-pairing --write docs/persistence-changes/2026-12-13-resident-submit-context.md
+/:
+  en: 3d5a424ae7d7e46b
+  zh: c22a8e4a62d8cc1a
+/2026-12-13-resident-submit-context:
+  en: 5525431ef8d7dcf1
+  zh: ef1138149588fbe8
+/2026-12-13-resident-submit-context/summary:
+  en: 2464092c90923db0
+  zh: c60f648a928ca478
+/2026-12-13-resident-submit-context/table-of-contents:
+  en: 6cf314a069ceb451
+  zh: 9adff678e9ecab3b
+/2026-12-13-resident-submit-context/declaration:
+  en: 6907136f28e48c90
+  zh: 02f8298485f3d8e7
+/2026-12-13-resident-submit-context/compatibility:
+  en: 3273180ac6146219
+  zh: 004db10de63d8dc8
+/2026-12-13-resident-submit-context/verification:
+  en: 71f5dab3563344fb
+  zh: b4df584718f026d2
+/2026-12-13-resident-submit-context/dev-note:
+  en: b75c8458928b72b9
+  zh: 003ba4e17b4b5269

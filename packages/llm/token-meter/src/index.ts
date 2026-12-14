@@ -7,7 +7,7 @@
 import { Context, Service } from '@deepseek-ai/cordis'
 import type {} from '@deepseek-ai/dsh-compaction-image-offload/projection'
 import z from '@deepseek-ai/schemastery'
-import type { LlmImageRequestPricing, LlmRuntime, Message, TokenUsage } from '@deepseek-ai/dsh-llm'
+import type { LlmImageRequestPricing, LlmRuntime, Message, TokenUsage, UserMessage } from '@deepseek-ai/dsh-llm'
 import { deepFreeze } from '@deepseek-ai/dsh-util-values'
 import type {
   EpochHeader,
@@ -49,6 +49,8 @@ interface ReplayState {
   header: { seq: SessionSeqType | null; value: EpochHeader } | undefined
   anchorHeader: { seq: SessionSeqType | null; value: EpochHeader } | undefined
   anchorNodes: readonly MeterSurfaceNode[]
+  residentTokens: number
+  anchorResidentTokens: number
   /** Preserve synchronous construction-time reads before registration completes. */
   pendingMeasurement: MeasurementState
 }
@@ -146,9 +148,10 @@ export class TokenMeter extends Service {
    *
    * @param session - session to replay through its current durable tail.
    * @param requestHeader - optional effective request envelope replacing the latest logged header.
+   * @param proposedResident - uncommitted resident text for a pre-step pressure check; null clears it.
    * @returns a detached deeply immutable pressure and surface measurement.
    */
-  measure(session: Session, requestHeader?: EpochHeader): TokenMeasurement {
+  measure(session: Session, requestHeader?: EpochHeader, proposedResident?: UserMessage | null): TokenMeasurement {
     const { prices: state, measurement } = this._sync(session)
     const header = requestHeader === undefined
       ? this._cachedHeader(state, measurement.headerSeq)
@@ -156,6 +159,9 @@ export class TokenMeter extends Service {
     const pricing = this._routeImagePricing(header)
     const fileText = this._fileRequestText()
     const surface = priceSurface(state.surface, pricing, fileText)
+    const residentTokens = proposedResident === undefined ? state.residentTokens
+      : proposedResident === null ? 0 : estimateMessage(proposedResident)
+    const visibleTokens = surface.surfaceTokens + residentTokens
     const anchor = measurement.anchor
 
     let baseline: TokenMeasurementBaseline
@@ -165,7 +171,7 @@ export class TokenMeter extends Service {
       // under the same pricing as the current surface and the signed delta
       // compares like with like.
       const anchorSurfaceTokens = priceSurface(state.anchorNodes, pricing, fileText).surfaceTokens
-        + anchor.assistantTokens
+        + anchor.assistantTokens + state.anchorResidentTokens
       const estimatedAnchorTokens = estimateToolsTokens(header) + anchorSurfaceTokens
       const usage = anchor.usage
       // Signed heuristic deltas remain conservative only from an anchor
@@ -173,14 +179,14 @@ export class TokenMeter extends Service {
       baseline = usage !== null && usageTokens(usage) >= estimatedAnchorTokens
         ? { kind: 'usage', tokens: usageTokens(usage), usage }
         : { kind: 'estimated', tokens: estimatedAnchorTokens }
-      surfaceDeltaTokens = surface.surfaceTokens - anchorSurfaceTokens
-    } else if (header === undefined && surface.surfaceTokens === 0) {
+      surfaceDeltaTokens = visibleTokens - anchorSurfaceTokens
+    } else if (header === undefined && visibleTokens === 0) {
       baseline = { kind: 'none', tokens: 0 }
       surfaceDeltaTokens = 0
     } else {
       baseline = {
         kind: 'estimated',
-        tokens: estimateToolsTokens(header) + surface.surfaceTokens,
+        tokens: estimateToolsTokens(header) + visibleTokens,
       }
       surfaceDeltaTokens = 0
     }
@@ -237,6 +243,8 @@ export class TokenMeter extends Service {
         header: undefined,
         anchorHeader: undefined,
         anchorNodes: [],
+        residentTokens: 0,
+        anchorResidentTokens: 0,
         pendingMeasurement: measurementProjectionDefinition.init(),
       }
       this.states.set(session, state)
@@ -272,6 +280,7 @@ export class TokenMeter extends Service {
 
   /** Update only discardable positional prices and the pre-assistant view. */
   private _foldEvent(state: ReplayState, event: SessionEvent): void {
+    if (event.type === 'request/resident-context') state.residentTokens = event.data.message === null ? 0 : estimateMessage(event.data.message)
     if (event.type === 'request/header') state.header = { seq: event.seq, value: canonicalHeader(event.data.header) }
     if (event.type === 'image/offload') {
       const offloaded = new Map(event.data.targets.map(target => [target.seq, new Set(target.imageIndexes)]))
@@ -286,6 +295,7 @@ export class TokenMeter extends Service {
     }
     const plan = isSurfaceEvent(event) ? planSurfaceTokens(state.surface, event) : undefined
     if (event.type === 'assistant/message') {
+      state.anchorResidentTokens = state.residentTokens
       state.anchorNodes = [...state.surface]
       state.anchorHeader = state.header
     }

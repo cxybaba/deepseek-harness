@@ -24,6 +24,26 @@ declare module '@deepseek-ai/dsh-llm' {
 }
 
 describe('Session', () => {
+  it('replays the resident version at the fork cut and retains it outside summary replacements', () => {
+    const session = Session.create(brandString<SessionId>('resident-parent'))
+    const text = (value: string) => createUserMessage({ content: [{ type: 'text', text: value }], source: { kind: 'test' } })
+    const a = text('A'), b = text('B'), summary = text('summary'), system = createSystemMessage('policy')
+    session.append('system/message', { turn: 1, step: 1, message: system }, { surfaceOp: 'append' })
+    const update = session.append('request/resident-context', { message: a })
+    const first = session.append('user/message', text('old'), { surfaceOp: 'append' }).seq
+    const child = Session.create(brandString<SessionId>('resident-fork'), session.snapshotEvents())
+    session.append('request/resident-context', { message: b })
+    session.append('user/message', summary, { surfaceOp: { op: 'replace', startSeq: first, endSeq: first }, sourceEventSeqs: [first] })
+    expect(session.deriveMessages()).toEqual([system, b, summary])
+    expect(session.surface.nodes).not.toContain(update.seq)
+    const resumed = Session.create(session.id, session.snapshotEvents())
+    expect(resumed.deriveMessages()).toEqual(session.deriveMessages())
+    expect(child.residentContext()).toEqual(a)
+    resumed.append('request/resident-context', { message: null })
+    expect(resumed.deriveMessages()).toEqual([system, summary])
+    expect(session.residentContext()).toEqual(b)
+  })
+
   it('exposes one stable readonly surface view', () => {
     const session = Session.create(brandString<SessionId>('surface-view'))
     const surface = session.surface

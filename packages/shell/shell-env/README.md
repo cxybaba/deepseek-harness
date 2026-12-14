@@ -54,11 +54,12 @@ Contributors must declare every key they return; returning an undeclared or non-
 
 ### Choosing the Harness home
 
-The single config field picks the home directory exposed as `DSH_HOME`; the default resolution order is the `dshHome` config, then ambient `$DSH_HOME`, then `~/.dsh`.
+In single-conversation deployments, use `rootEnvAllowlist` to forward selected non-secret host metadata to root-session Bash, PowerShell and Claude Code command hooks. Use exact uppercase environment names, not patterns or `DSH_*`. An unset name is omitted; an empty value stays empty. Child, side and agentless calls receive no allowlist overlay. This does not change ordinary environment inheritance or the subprocess credential scrub. Do not list credentials or enable per-conversation metadata on a host shared by multiple conversations.
 
 | Field | Default | Meaning |
 |---|---|---|
 | `dshHome` | `$DSH_HOME`, then `~/.dsh` | Absolute Harness home exposed as `DSH_HOME` |
+| `rootEnvAllowlist` | `[]` | Additional host variables for ordinary root sessions |
 
 The generated [configuration catalog](../../../docs/config-catalog.md#deepseek-aidsh-shell-env) is the exhaustive source for every accepted field and its JSDoc.
 

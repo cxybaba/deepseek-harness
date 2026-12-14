@@ -76,6 +76,16 @@ describe('TrajectoryTurn', () => {
 })
 
 describe('deriveTrajectoryLayout', () => {
+  it.each([['resident', '常驻'], ['append', '追加']])('labels a %s submit in the trajectory without using its body as a list preview', (mode, label) => {
+    const text = '界'.repeat(20_000)
+    const nodes: ConversationNode[] = [{ kind: 'context', seq: 1, time: 1_000,
+      content: [{ type: 'text', text }], source: { kind: 'hooks-claude-code', submitContextMode: mode },
+      producer: { role: 'inject', label: 'hooks-claude-code' }, form: null }]
+    const cells = deriveTrajectoryLayoutWithLocale({ nodes, partial: null, runningCalls: [] }, tZh)
+      .flatMap(turn => turn.groups.flatMap(group => group.cells))
+    expect(cells[0]).toMatchObject({ text: `${label} · UserPromptSubmit`, inputDetail: text })
+    expect(cells[0]?.previewMarkdown).toBeUndefined()
+  })
   it('marks an interrupted assistant as failed while retaining its output', () => {
     const turns = deriveTrajectoryLayout({
       nodes: [{

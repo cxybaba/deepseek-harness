@@ -104,6 +104,25 @@ function appendSummaryMeter(ctx: Context, session: Session, start: SessionSeqTyp
 }
 
 describe('contextBreakdown session projection', () => {
+  it('reports the last tagged admission, not a profile setting or a second copy of resident tokens', async () => {
+    const { ctx, session } = await harness()
+    const input = (text: string, submitContextMode?: 'resident' | 'append') => {
+      const source = { kind: 'hooks-claude-code' as const, ...submitContextMode && { submitContextMode } }
+      return createUserMessage({ source, content: [{ type: 'text', text }] })
+    }
+    const legacy = input('old'), resident = input('界', 'resident'), appended = input('尾', 'append')
+    session.append('user/message', legacy, { surfaceOp: 'append' })
+    expect(projected(ctx, session)).not.toHaveProperty('submitContext')
+    session.append('request/resident-context', { message: resident })
+    expect(projected(ctx, session)).toMatchObject({ messageTokens: estimateMessage(legacy) + estimateMessage(resident),
+      submitContext: { mode: 'resident', bytes: 3, tokens: estimateMessage(resident) } })
+    session.append('request/resident-context', { message: null })
+    expect(projected(ctx, session)).not.toHaveProperty('submitContext')
+    session.append('user/message', appended, { surfaceOp: 'append' })
+    expect(projected(ctx, session)).toMatchObject({ messageTokens: estimateMessage(legacy) + estimateMessage(appended),
+      submitContext: { mode: 'append', bytes: 3, tokens: estimateMessage(appended) } })
+  })
+
   it('serves zeros for an empty log', async () => {
     const { ctx, session } = await harness()
     expect(projected(ctx, session)).toEqual({ systemTokens: 0, toolsTokens: 0, messageTokens: 0 })
@@ -436,7 +455,7 @@ describe('contextBreakdown session projection', () => {
       ctx.sessionProjections.checkpoint(session),
     )) as ReturnType<typeof ctx.sessionProjections.checkpoint>
     const row = checkpoint['contextBreakdown']!
-    expect(row.ver).toBe(7)
+    expect(row.ver).toBe(8)
     expect(ctx.sessionProjections.viewCheckpoint(checkpoint).contextBreakdown).toEqual(projected(ctx, session))
     appendSummaryMeter(ctx, session, first, last)
     const meter = session.snapshotEvents().at(-1)!
@@ -457,7 +476,7 @@ describe('contextBreakdown session projection', () => {
       stale, session.snapshotEvents(), SessionLogOffset(0), session.header, session.inheritedEventCount,
     )
     expect(replayed.snapshot.values.contextBreakdown).toEqual(projected(ctx, session))
-    expect(replayed.checkpoint['contextBreakdown']?.ver).toBe(7)
+    expect(replayed.checkpoint['contextBreakdown']?.ver).toBe(8)
     const invalid = {
       ...checkpoint,
       contextBreakdown: {
@@ -491,7 +510,7 @@ describe('contextBreakdown session projection', () => {
         systemTokens: 8, toolsTokens: staleValue.toolsTokens, messageTokens: 9,
       })
       expect(restored.checkpoint).toEqual(current)
-      expect(restored.checkpoint['contextBreakdown']?.ver).toBe(7)
+      expect(restored.checkpoint['contextBreakdown']?.ver).toBe(8)
     } finally {
       await ctx.fiber.dispose()
     }

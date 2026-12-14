@@ -1,0 +1,28 @@
+# Bilingual-pair consistency record for 2026-12-11-model-http-observations.md (docs/i18n/README.md): per heading
+# section, a hash of its English and Chinese blocks outside code blocks and generated regions.
+# After editing either side, bring the other along and re-record with:
+#   pnpm run verify-translation-pairing --write docs/persistence-changes/2026-12-11-model-http-observations.md
+/:
+  en: 3d5a424ae7d7e46b
+  zh: c22a8e4a62d8cc1a
+/2026-12-11-model-http-observations:
+  en: 829aea75b6c7e6e4
+  zh: b3623537bf4b9120
+/2026-12-11-model-http-observations/summary:
+  en: 411af1149c4e8dcc
+  zh: 5e668208dae447ed
+/2026-12-11-model-http-observations/table-of-contents:
+  en: 6cf314a069ceb451
+  zh: 9adff678e9ecab3b
+/2026-12-11-model-http-observations/declaration:
+  en: 6907136f28e48c90
+  zh: 02f8298485f3d8e7
+/2026-12-11-model-http-observations/compatibility:
+  en: 3e2c2da2b9107453
+  zh: 0d68062f7fa579fa
+/2026-12-11-model-http-observations/verification:
+  en: a7749a55b0bb0cd5
+  zh: ed153d346de5e41c
+/2026-12-11-model-http-observations/dev-note:
+  en: b75c8458928b72b9
+  zh: 003ba4e17b4b5269

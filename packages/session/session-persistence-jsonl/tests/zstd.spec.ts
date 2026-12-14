@@ -414,6 +414,18 @@ describe('JsonlSessionPersistence: default Zstandard encoding', () => {
     expect((await readAll(ctx.sessionPersistence, header.id)).events).toEqual(oneTurnLog())
   })
 
+  it('restores a model HTTP send without requiring a response or an assistant message', async () => {
+    const root = await freshRoot()
+    const ctx = await mount(root)
+    const header = meta('observed-send', '/work')
+    const event: SessionEvent<'request/http'> = {
+      type: 'request/http', seq: SessionSeq(0), time: 1, ignorable: true,
+      data: { phase: 'send', endpoint: '/v1/messages', sessionId: header.id, provider: 'test', model: 'fixture', callId: 'call', attempt: 1 },
+    }
+    await writeLog(ctx.sessionPersistence, header, [event])
+    expect((await readAll(ctx.sessionPersistence, header.id)).events).toEqual([event])
+  })
+
   it('serves a migrated compressed v0 read without publishing a successor', async () => {
     const root = await freshRoot()
     const ctx = await mount(root)

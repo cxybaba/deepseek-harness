@@ -9,7 +9,9 @@
  */
 
 import type {} from '@deepseek-ai/dsh-working-directory'
+import type {} from '@deepseek-ai/dsh-shell-env'
 import { readFileSync } from 'node:fs'
+import { isDeepStrictEqual } from 'node:util'
 import type { Context } from '@deepseek-ai/cordis'
 import z from '@deepseek-ai/schemastery'
 import type { Agent, PreStepDecision } from '@deepseek-ai/dsh-agent'
@@ -18,7 +20,7 @@ import { createUserMessage } from '@deepseek-ai/dsh-llm'
 import type { ContextFormed } from '@deepseek-ai/dsh-llm'
 declare module '@deepseek-ai/dsh-llm' {
   interface MessageSourceMap {
-    'hooks-claude-code': { kind: 'hooks-claude-code' } & ContextFormed
+    'hooks-claude-code': { kind: 'hooks-claude-code'; submitContextMode?: 'append' | 'resident' } & ContextFormed
   }
 }
 
@@ -60,6 +62,8 @@ export interface Config {
    * `hooks.json` from each `session/new.cwd`.
    */
   configPath: string
+  /** Placement of the complete UserPromptSubmit additionalContext. Other hook points are unchanged. */
+  submitContextMode?: 'append' | 'resident'
   /**
    * Replaces `${CLAUDE_PLUGIN_ROOT}` in command strings (the plugin's root dir).
    */
@@ -80,6 +84,7 @@ export interface Config {
 
 export const Config: z<Config> = z.object({
   configPath: z.string().required(),
+  submitContextMode: z.union(['append', 'resident']).default('append'),
   pluginRoot: z.string(),
   projectDir: z.string(),
   defaultTimeoutMs: z.number().default(DEFAULT_HOOK_TIMEOUT_MS),
@@ -158,7 +163,8 @@ export function apply(ctx: Context, config: Config): void {
     // CLAUDE_PROJECT_DIR: an explicit config value wins; otherwise default it to the session
     // workspace (the same dir the hook runs in).
     const projectDir = config.projectDir ?? workdir
-    const hookEnv = projectDir !== undefined ? { CLAUDE_PROJECT_DIR: projectDir } : undefined
+    const rootEnv = ctx.get('shellEnv')?.rootEnv(opts.agent)
+    const hookEnv = projectDir !== undefined ? { ...rootEnv, CLAUDE_PROJECT_DIR: projectDir } : rootEnv
     for (const group of groups) {
       for (const hook of group.hooks) {
         const handlerId = nextHandlerId(point)
@@ -198,10 +204,10 @@ export function apply(ctx: Context, config: Config): void {
   // TODO(hook-continue-false): `merged.stop` is logged but needs a run-level halt mechanism.
 
   /** Build additional model context from hook output, or return undefined when empty. */
-  function contextFrom(merged: MergedHookOutcome): UserMessage | undefined {
+  function contextFrom(merged: MergedHookOutcome, source: MessageSource = CONTEXT_SOURCE): UserMessage | undefined {
     if (merged.additionalContext.length === 0) return undefined
     const content: ContentBlock[] = merged.additionalContext.map(text => ({ type: 'text', text }))
-    return createUserMessage({ content, source: CONTEXT_SOURCE })
+    return createUserMessage({ content, source })
   }
 
   /** Prepend one context without flattening source fields or other downstream metadata. */
@@ -228,17 +234,28 @@ export function apply(ctx: Context, config: Config): void {
   ctx.on('agent/pre-step', async ({ agent, messages, turn, signal }, next): Promise<PreStepDecision> => {
     if (messages.length === 0) return next()
     const content = messages.flatMap(message => message.content)
-    const merged = await runPoint('UserPromptSubmit', '', promptPayload(agent, content), { agent, turn, signal })
+    const onlySource = messages.length === 1 ? messages[0]?.source : undefined
+    const fromParent = agent.session.header.origin === 'subagent' && onlySource?.kind === 'agent-message'
+      && onlySource.senderSessionId === agent.session.header.parentSession
+    const merged = await runPoint('UserPromptSubmit', '', {
+      ...promptPayload(agent, content), ...fromParent ? { dsh_parent_input: true } : {},
+    }, { agent, turn, signal })
     if (merged.decision === 'deny') {
       return { kind: 'reject' }
     }
-    // Delegate so later listeners may still rewrite or reject, then prepend our
-    // context only to a downstream enter decision.
+    // Only an accepted submit may change the active context.
     const downstream = await next()
-    const ours = contextFrom(merged)
+    const mode = config.submitContextMode ?? 'append'
+    const ours = contextFrom(merged, { kind: 'hooks-claude-code', submitContextMode: mode })
     if (!ours || downstream.kind !== 'enter') return downstream
+    const active = agent.session.residentContext()
+    if (mode === 'resident') {
+      return active !== null && isDeepStrictEqual(active.content, ours.content)
+        ? downstream : { ...downstream, residentContext: ours }
+    }
     return {
       ...downstream,
+      ...active !== null ? { residentContext: null } : {},
       messages: [...downstream.messages, ours],
     }
   })
@@ -331,6 +348,9 @@ function lastTurn(ctx: Context, agent: Agent | undefined): number {
 function base(agent: Agent | undefined, event: string): Record<string, unknown> {
   return {
     session_id: agent?.session.header.id ?? '',
+    // Only an engine-owned local session header identifies a delegated hook.
+    ...agent?.session.header.origin === 'subagent'
+      ? { dsh_parent_session_id: agent.session.header.parentSession ?? null } : {},
     // The persistence seam exposes no artifact path; the field stays empty
     // (a durable consumer gap recorded in this package's README).
     transcript_path: '',

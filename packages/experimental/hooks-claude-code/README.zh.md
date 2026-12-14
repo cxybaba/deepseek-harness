@@ -31,6 +31,8 @@ kind: "package-reference"
 
 ### 何时选择
 
+挂载 [shell-env](../../shell/shell-env/README.zh.md) 后，根会话钩子也会获得其 `rootEnvAllowlist` 中的变量。钩子专用的 `CLAUDE_PROJECT_DIR` 优先。
+
 当你持有 Claude Code `hooks.json`（或 `hooks` key 存放配置的 settings 文件）、且其中的 command 钩子需要把关提示词、工具与轮次时，使用它。没有 Claude Code 对应物的行为请跳过它：原生插件拥有完整的 harness API，而本桥接只运行参考工具的 command hook 子集。
 
 ### 最小配置
@@ -46,6 +48,7 @@ kind: "package-reference"
 | 字段 | 默认值 | 含义 |
 |---|---|---|
 | `configPath` | 必填 | `hooks.json` 或 `hooks` key 存放配置的 settings 文件路径 |
+| `submitContextMode` | `append` | `append` 将完整的 UserPromptSubmit 上下文追加至本轮末尾；`resident` 在对话历史前保留一条用户级消息，正文变化时在当次获准的请求中替换，无输出时沿用。 |
 | `pluginRoot` | — | 替换命令字符串中的 `${CLAUDE_PLUGIN_ROOT}` |
 | `projectDir` | 会话工作区 | 替换 `${CLAUDE_PROJECT_DIR}` 并设置 `CLAUDE_PROJECT_DIR` 环境变量 |
 | `defaultTimeoutMs` | `600,000` | hook 未设置时的每 hook 超时（即 Claude Code 默认值） |
@@ -68,6 +71,7 @@ kind: "package-reference"
 ### 钩子如何运行与失败
 
 - 钩子在 agent 的 Session 当前目录中运行；`pwd`、载荷中的 `cwd` 与相对路径保持一致。
+- 本地子智能体的标准输入含 Session 头中的 `dsh_parent_session_id`（未知时为 null）；仅当提交批次是直接父级的一条转发消息时，`UserPromptSubmit` 才附加 `dsh_parent_input: true`。钩子可据此绑定会话资源，无需更改宿主环境；这两个字段均不从提示文本读取。
 - 命令字符串中的 `${CLAUDE_PLUGIN_ROOT}` 与 `${CLAUDE_PROJECT_DIR}` 会按你的配置替换，且每个钩子进程都会设置 `CLAUDE_PROJECT_DIR`。
 - 一份配置应用于整个进程：启动时只读取一次，相对 `configPath` 从启动进程的目录解析。
 - 同一事件上的钩子按配置顺序逐个运行。
@@ -145,11 +149,11 @@ matcher subject 是工具名称（`PreToolUse`／`PostToolUse`）、会话源（
 
 #### Token 影响
 
-hook 不返回上下文时没有成本。Hook 文本取决于数据，会被记录，并在后续会话请求中重发，直到压缩（compaction）。
+追加的文本会在后续请求中重发，直到历史被压缩。常驻的提交上下文在每次请求中占一份，计入上下文压力，但不属于被摘要的历史。空输出不增加 token，也不清除已有的常驻内容。切换模式不会改写过往记录。
 
 #### KV Cache 影响
 
-仅追加；新可见内容位于可复用请求前缀之后，不会使现有 KV Cache 条目失效。
+追加的文本位于已有请求前缀之后。常驻文本不变时保留原前缀位置；替换时，从该位置起前缀发生变化。是否命中缓存取决于服务提供方。
 
 ### 已阻塞提示词或工具结果
 

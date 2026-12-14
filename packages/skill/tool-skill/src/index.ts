@@ -11,7 +11,7 @@ import z from '@deepseek-ai/schemastery'
 import type { Agent, PreStepDecision } from '@deepseek-ai/dsh-agent'
 import { defineTool, ToolArgsError } from '@deepseek-ai/dsh-tools'
 import { createUserMessage } from '@deepseek-ai/dsh-llm'
-import { SessionSeq, type UserMessage } from '@deepseek-ai/dsh-session'
+import { SessionSeq, type SessionEvent, type UserMessage } from '@deepseek-ai/dsh-session'
 import {
   escapeText,
   isModelInvocable,
@@ -234,12 +234,17 @@ export function apply(ctx: Context, config: Config = {}): void {
     const digest = digestCatalogEntries(entries, incomplete)
     const history = catalogHistory(agent)
     const existing = catalogMessage(decision.messages)
-    if (history.visibleDigest === digest) {
-      return existing === undefined
-        ? decision
-        : { ...decision, messages: decision.messages.filter(message => message.id !== existing.message.id) }
+    if (history.visible?.digest === digest) {
+      return {
+        ...decision,
+        retainedContext: { ...decision.retainedContext, 'skill-catalog': history.visible.event },
+        messages: existing === undefined ? decision.messages : decision.messages.filter(message => message.id !== existing.message.id),
+      }
     }
-    if (existing !== undefined && digestCatalogEntries(existing.entries, existing.incomplete) === digest) return decision
+    const retainedContext = { ...decision.retainedContext, 'skill-catalog': 'admitted' as const }
+    if (existing !== undefined && digestCatalogEntries(existing.entries, existing.incomplete) === digest) {
+      return { ...decision, retainedContext }
+    }
     if (!history.published && skills.length === 0 && !incomplete) {
       return existing === undefined
         ? decision
@@ -250,6 +255,7 @@ export function apply(ctx: Context, config: Config = {}): void {
       : renderCatalogMessage(entries, incomplete)
     return {
       ...decision,
+      retainedContext,
       messages: existing === undefined
         ? [...decision.messages, catalog]
         : decision.messages.map(message => message.id === existing.message.id ? catalog : message),
@@ -380,7 +386,7 @@ function readCatalogEntries(source: unknown): SkillCatalogSource['entries'] | un
   return readable
 }
 
-function catalogHistory(agent: Agent): { visibleDigest?: string; published: boolean } {
+function catalogHistory(agent: Agent): { visible?: { digest: string; event: SessionEvent<'user/message'> }; published: boolean } {
   const visible = new Set(agent.session.surface.nodes)
   let published = false
   for (let index = agent.session.seq - 1; index >= 0; index -= 1) {
@@ -394,7 +400,7 @@ function catalogHistory(agent: Agent): { visibleDigest?: string; published: bool
     if (entries === undefined) continue
     const digest = digestCatalogEntries(entries, event.data.source.incomplete === true)
     published = true
-    if (visible.has(event.seq)) return { visibleDigest: digest, published }
+    if (visible.has(event.seq)) return { visible: { digest, event }, published }
   }
   return { published }
 }

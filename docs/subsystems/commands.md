@@ -150,11 +150,15 @@ register(definition: CommandDefinition): () => void
 registerFileReceiptResolver(resolver: CommandFileReceiptResolver): () => void
 
 /**
- * List the effective immutable command descriptors for one agent.
- * @param agent - exact receiving agent and scoped-layer key.
+ * List the effective immutable command descriptors for one Session.
+ * A passive catalog read: a cold Session lists global commands without
+ * resuming its Agent, and a live Session adds its scoped shadows. Registration
+ * under a resumed Agent emits `commands/change`, so the client repulls the
+ * full catalog once the Agent becomes live.
+ * @param agentId - Session identity whose live Agent, when present, owns scoped layers.
  * @returns name-sorted descriptors after scoped shadowing.
  */
-@Remote list(agent: Agent): readonly CommandDescriptor[]
+@Remote list(agentId: SessionId): readonly CommandDescriptor[]
 
 /**
  * Resolve one effective command definition.
@@ -195,7 +199,7 @@ find(agent: Agent, name: string): CommandDefinition | undefined
 @Remote async execute( agent: Agent, line: string, submittedAttachments: readonly CommandSubmitAttachment[], signal: AbortSignal, ): Promise<CommandExecution | undefined>
 ```
 
-Types: [Agent](core.md)
+Types: [Agent](core.md) · [SessionId](core.md)
 
 Source: [`packages/interaction/commands/src/index.ts`](../../packages/interaction/commands/src/index.ts)
 

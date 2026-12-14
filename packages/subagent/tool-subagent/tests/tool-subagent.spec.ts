@@ -830,7 +830,7 @@ describe('dsh-tool-subagent local activation', () => {
   })
 
   /** Boot the real continuable stack without any model-facing follow-up adapter. */
-  async function continuableSetup(modelSelection = false) {
+  async function continuableSetup(modelSelection = false, preallocatedSessionId = false) {
     const ctx = new Context()
     const root = mkdtempSync(path.join(tmpdir(), 'dsh-tool-subagent-continuable-'))
     fixtures.push({ ctx, root })
@@ -840,7 +840,7 @@ describe('dsh-tool-subagent local activation', () => {
     await mountWorkingDirectoryFixture(ctx)
     await ctx.plugin(SubagentRuntime)
     await ctx.plugin(SubagentSpawn, { providerName: 'spawn' })
-    await ctx.plugin(tool, { provider: 'spawn', modelSelection })
+    await ctx.plugin(tool, { provider: 'spawn', modelSelection, preallocatedSessionId })
     ctx.llm.registerAdapter(['mock'], new MockAdapter([
       textResponse('continuable answer'),
     ], modelSelection ? {
@@ -895,6 +895,9 @@ describe('dsh-tool-subagent local activation', () => {
       properties: Record<string, { description?: string }>
     }).properties
     expect(properties.run_in_background).toBeUndefined()
+    expect(properties.session_id).toBeUndefined()
+    const denied = await callSubagent(ctx, { description: 'reserved', prompt: 'review', session_id: 'ac08b9fa-dc91-4307-a0f1-824199561284' }, { agent: parent })
+    expect(denied.isError).toBe(true)
     const assembly = await ctx.systemPrompt.assemble(assembleContextFor(parent))
     const guidance = assembly.sections.find(section => section.name === 'tool:subagent')
     expect(guidance?.text).toBe('Start independent delegations with `subagent` together in one assistant message and continue useful work while they run. The concurrency limit of all the subagents is 8. When only waiting for their results remains, end your turn instead of sleeping or polling; the next result starts a new turn. Collect the subagent results required to complete the task before giving the user a final answer.\n\nBash, formatters, code generators, and scripts can overwrite concurrent edits without conflict detection; coordinate their changes explicitly. The agent integrating the work must review the final diff and run relevant tests.')
@@ -921,12 +924,13 @@ describe('dsh-tool-subagent local activation', () => {
   })
 
   it('starts a child under a requested name and rejects a sibling with the same name', async () => {
-    const { ctx, parent } = await continuableSetup()
-    const named = await callSubagent(ctx, { description: 'review', prompt: 'review it', name: 'reviewer' }, { agent: parent })
+    const { ctx, parent } = await continuableSetup(false, true)
+    const id = 'ac08b9fa-dc91-4307-a0f1-824199561284'
+    const named = await callSubagent(ctx, { description: 'review', prompt: 'review it', name: 'reviewer', session_id: id }, { agent: parent })
     expect(named.isError, text(named)).toBe(false)
     expect(text(named)).toBe('started subagent reviewer')
     const childId = ctx.sessionProjections.snapshot(parent.session).values.subagentCatalog?.find(entry => entry.mode === 'continuable' && entry.name === 'reviewer')?.id
-    expect(childId).toBeDefined()
+    expect(childId).toBe(id)
     expect(ctx.tools.get('subagent')?.output.presentationMeta?.({}, { kind: 'activation', name: 'reviewer' }))
       .toEqual({ kind: 'activation', name: 'reviewer' })
     const duplicate = await callSubagent(ctx, { description: 'review again', prompt: 'review it', name: 'reviewer' }, { agent: parent })
@@ -935,6 +939,10 @@ describe('dsh-tool-subagent local activation', () => {
     await vi.waitFor(() => {
       expect(ctx.agents.get(brandString<SessionId>(childId!))).toBeUndefined()
     }, { timeout: 5_000 })
+    for (const session_id of [id, '../other']) {
+      const refused = await callSubagent(ctx, { description: 'another review', prompt: 'check', session_id }, { agent: parent })
+      expect(refused.isError).toBe(true)
+    }
   })
 
   it('hides continuable guidance when the current agent restricts the tool', async () => {

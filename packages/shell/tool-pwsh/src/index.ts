@@ -556,8 +556,10 @@ export function apply(ctx: Context, config: Config = {}): void {
           : { ...(standingPolicy as SandboxExecutionPolicy), mode: approvedMode }
         const cwd = exec.agent === undefined ? undefined : await ctx.workingDirectory.ensure(exec.agent, exec.signal)
         const workdir = resolveWorkdir(args.workdir, cwd)
+        const env = ctx.shellEnv.rootEnv(exec.agent)
         const request: ShellExecRequest = {
           command: args.command,
+          ...env && { env },
           ...workdir !== undefined ? { workdir } : {},
           ...args.timeoutMs !== undefined ? { timeoutMs: args.timeoutMs } : {},
           dshEnv: ctx.shellEnv.collect(exec),

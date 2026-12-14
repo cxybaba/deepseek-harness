@@ -41,6 +41,22 @@ function execution(sessionId?: string): ToolExecution {
 }
 
 describe('ShellEnvRegistry', () => {
+  it('forwards only configured names and only for an ordinary root session', () => {
+    vi.stubEnv('TEST_ROUTING_KEY', '')
+    vi.stubEnv('TEST_ROUTING_KEY_TOKEN', 'not-forwarded')
+    vi.stubEnv('TEST_MISSING_KEY', undefined)
+    const root = execution('parent').agent!
+    const registry = new ShellEnvRegistry(new Context(), { rootEnvAllowlist: ['TEST_ROUTING_KEY', 'TEST_MISSING_KEY'] })
+    expect(registry.rootEnv(root)).toEqual({ TEST_ROUTING_KEY: '' })
+    expect(registry.rootEnv(undefined)).toBeUndefined()
+    expect(new ShellEnvRegistry(new Context()).rootEnv(root)).toBeUndefined()
+    vi.stubEnv('TEST_ROUTING_KEY', undefined)
+    expect(registry.rootEnv(root)).toBeUndefined()
+    for (const name of ['TEST_*', 'DSH_SESSION_ID', 'test_key', '']) {
+      expect(() => new ShellEnvRegistry(new Context(), { rootEnvAllowlist: [name] })).toThrow(/rootEnvAllowlist/)
+    }
+  })
+
   it('collects unconditional shell facts and the current agent session id', () => {
     const ctx = new Context()
     const registry = new ShellEnvRegistry(ctx, { dshHome: './test-dsh-home' })

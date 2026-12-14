@@ -27,7 +27,7 @@ import { MockAdapter, textResponse, toolCallResponse } from '../../../core/agent
  * (tool/call + tool/result session events, the generic `ctx.jobs` runtime,
  * agent.inject completion notices).
  */
-async function harness(adapter: MockAdapter, sessionRoot?: string, dshHome?: string) {
+async function harness(adapter: MockAdapter, sessionRoot?: string, dshHome?: string, rootEnvAllowlist?: string[]) {
   const ctx = new Context()
   await mountAgentLoopTestDependencies(ctx, { workingDirectory: true })
   if (sessionRoot !== undefined) {
@@ -37,7 +37,7 @@ async function harness(adapter: MockAdapter, sessionRoot?: string, dshHome?: str
   await ctx.plugin(LocalJobRegistry)
   await ctx.plugin(ToolJobs)
   await ctx.plugin(LocalSubprocessRuntime)
-  await ctx.plugin(BashEnvPlugin, dshHome === undefined ? {} : { dshHome })
+  await ctx.plugin(BashEnvPlugin, { ...dshHome && { dshHome }, ...rootEnvAllowlist && { rootEnvAllowlist } })
   await ctx.plugin(LocalBashExecutor, { timeoutMs: 10_000 })
   await ctx.plugin(ToolBash)
   ctx.llm.registerAdapter(['mock'], adapter)
@@ -144,14 +144,16 @@ describe('bash tool through the agent loop', () => {
     dirs.push(root)
     const dshHome = join(root, 'dsh-home')
     vi.stubEnv('DSH_STALE_PARENT', 'stale')
+    vi.stubEnv('TEST_ROUTE_KEY', 'parent-route')
+    vi.stubEnv('TEST_ROUTE_KEY_TOKEN', 'not-forwarded')
     const adapter = new MockAdapter([
       toolCallResponse('call-1', 'bash', {
-        command: 'printf \'%s\\n%s\\n%s\\n%s\\n\' "$DSH_HOME" "$DSH_SHELL" "$DSH_SESSION_ID" "${DSH_STALE_PARENT-unset}"',
+        command: 'printf \'%s\\n\' "$DSH_HOME" "$DSH_SHELL" "$DSH_SESSION_ID" "${DSH_STALE_PARENT-unset}" "${TEST_ROUTE_KEY-unset}" "${TEST_ROUTE_KEY_TOKEN-unset}"',
         description: 'inspect session environment',
       }),
       textResponse('Session environment inspected.'),
     ])
-    const ctx = await harness(adapter, root, dshHome)
+    const ctx = await harness(adapter, root, dshHome, ['TEST_ROUTE_KEY'])
     const handle = await ctx.agents.create({
       sessionId: brandString<SessionId>('session-env-id'),
       agentOptions: { provider: 'mock', model: 'mock' },
@@ -162,7 +164,15 @@ describe('bash tool through the agent loop', () => {
     await waitForIdle(ctx, agent)
 
     const result = findEvent(events(agent), 'tool/result')
-    expect(resultText(result)).toBe(`${dshHome}\n1\nsession-env-id\nunset\n`)
+    expect(resultText(result)).toBe(`${dshHome}\n1\nsession-env-id\nunset\nparent-route\nunset\n`)
+    const child = await ctx.agents.create({ sessionId: brandString<SessionId>('child-env'),
+      meta: { parentSession: agent.id, origin: 'subagent' } })
+    try {
+      const output = await executeModelToolFixture(ctx, { agent: child.agent, signal: new AbortController().signal,
+        callId: brandString<ToolCallId>('child-env-call'), name: 'bash',
+        arguments: { command: 'echo "${TEST_ROUTE_KEY-unset}"', description: 'Inspect child environment' } })
+      expect(output.content).toEqual([{ type: 'text', text: 'unset\n' }])
+    } finally { await child.dispose() }
     await handle.dispose()
   })
 

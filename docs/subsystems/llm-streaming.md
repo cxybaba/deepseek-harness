@@ -436,6 +436,8 @@ declare class BlockAssembler {
 
 One model call is a fully-assembled `GenerateOptions`. The adapter answers with a raw [`StreamChunk`](#streamchunk--the-raw-protocol) stream; the consumer assembles it with [`BlockAssembler`](#blockassembler).
 
+`ModelHttpRecord` identifies a transport observation by dispatch (`callId`) and fetch ordinal (`attempt`). `send` precedes delegation to fetch; `headers` carries the HTTP status, and `transport-error` means fetch rejected before returning a response. A send without a paired outcome has unknown status. See the [LLM package](../../packages/llm/llm/README.md#use-this-package) for payload fingerprints and coverage.
+
 Source: [`packages/llm/llm/src/types.ts`](../../packages/llm/llm/src/types.ts)
 
 Provider and model discovery uses small provider-neutral descriptors. A model catalog is advisory: routing still keys on a registered provider.
@@ -702,6 +704,10 @@ interface GenerateOptions<Purpose extends string = LlmRequestPurpose> {
    * to separate cursors; adapters may map it to model-hidden transport metadata.
    */
   sessionId?: Branded<'SessionId'>
+  /** Loop coordinates for diagnostics; never include in the provider request body. */
+  sessionStep?: { readonly turn: number; readonly step: number }
+  /** Adapter-only decorator for generation POSTs. Pass a static route label, never a configured URL. */
+  wrapModelFetch?: (endpoint: string, transport: typeof fetch) => typeof fetch
   /**
    * Provider-neutral classification for an auxiliary model call. Adapters may
    * map the purpose to model-hidden transport metadata. Ordinary conversation
@@ -1277,6 +1283,22 @@ The provider topology changed: an adapter registered or unregistered routes, or 
 ```
 
 Source: [`packages/llm/llm/src/types.ts`](../../packages/llm/llm/src/types.ts)
+
+<a id="llmhttp-writer--bail"></a>
+
+#### `llm/http-writer` — bail
+
+Select the diagnostic writer for this dispatch's live Session.
+
+```ts cordis-catalog
+/** Select the diagnostic writer for this dispatch's live Session.
+ * @param options - call identity, including the loop position when applicable.
+ * @mode bail
+ */
+'llm/http-writer'(options: GenerateOptions): ((record: ModelHttpRecord) => void) | undefined
+```
+
+Source: [`packages/llm/llm/src/index.ts`](../../packages/llm/llm/src/index.ts)
 
 <a id="llmmodels-updated--emit"></a>
 

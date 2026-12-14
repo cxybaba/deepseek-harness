@@ -39,6 +39,9 @@
       "path": "../../shell/shell"
     },
     {
+      "path": "../../shell/shell-env"
+    },
+    {
       "path": "../../session/working-directory"
     }
   ]

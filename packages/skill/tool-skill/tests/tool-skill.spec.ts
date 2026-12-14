@@ -469,7 +469,7 @@ describe('dsh-tool-skill', () => {
     if (initial === undefined) throw new Error('expected initial catalog')
 
     const duplicate = await proposeStep(ctx, agent, [initial])
-    expect(duplicate).toEqual({ kind: 'enter', messages: [] })
+    expect(duplicate).toEqual({ kind: 'enter', messages: [], retainedContext: { 'skill-catalog': catalogMessages(session)[0] } })
 
     ctx.skills.register({
       name: 'second-skill',
@@ -535,7 +535,7 @@ describe('dsh-tool-skill', () => {
 
     const decision = await proposeStep(ctx, sessionAgent(session), [proposed])
 
-    expect(decision).toEqual({ kind: 'enter', messages: [proposed] })
+    expect(decision).toEqual({ kind: 'enter', messages: [proposed], retainedContext: { 'skill-catalog': 'admitted' } })
   })
 
   it('injects complete replacement catalogs for additions and an empty tombstone for removals', async () => {

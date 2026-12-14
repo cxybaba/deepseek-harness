@@ -11,7 +11,7 @@ import type { CompactionResult, CompactionTrigger } from '@deepseek-ai/dsh-compa
 import type { EpochHeader, Session, SessionSeq } from '@deepseek-ai/dsh-session'
 import type { ProjectionHandle } from '@deepseek-ai/dsh-session-projection'
 import { CONTEXT_WINDOW_EXCEEDED_CODE, LlmError } from '@deepseek-ai/dsh-llm'
-import type { LlmCallConfig } from '@deepseek-ai/dsh-llm'
+import type { LlmCallConfig, UserMessage } from '@deepseek-ai/dsh-llm'
 import { assertNever } from '@deepseek-ai/dsh-util-values'
 import type { Agent, ModelSelection, PreStepDecision } from '@deepseek-ai/dsh-agent'
 import type { CommandId } from '@deepseek-ai/dsh-commands/types'
@@ -192,14 +192,15 @@ export class BasicCompactionEngine extends CompactionEngine {
       { agent, signal, modelSelection },
       next,
     ): Promise<PreStepDecision> => {
-      if (signal.aborted) return next()
+      const decision = await next()
+      if (decision.kind === 'reject' || signal.aborted) return decision
       const switched = switchedHeader(agent.session.requestHeader(), modelSelection)
       if (switched !== undefined) {
         // The step's route is fixed here, and the claimed input is still
         // recoverable: a failure returns it to the queue instead of losing it
         // behind `step/start`. The previous route summarizes the history.
         try {
-          const result = await this.compactPressure(agent, switched, signal, true)
+          const result = await this.compactPressure(agent, switched, signal, true, decision.residentContext)
           if (result !== null) logResult(result, 'model switch')
         } catch (error: unknown) {
           signal.throwIfAborted()
@@ -211,21 +212,24 @@ export class BasicCompactionEngine extends CompactionEngine {
             { cause: error },
           )
         }
-        return next()
+        return decision
       }
       try {
-        const result = await this.compactIfNeeded(agent, 'pressure', signal)
+        const header = agent.session.requestHeader()
+        const result = decision.residentContext !== undefined && header !== undefined && completeRoute(header.config) !== undefined
+          ? await this.compactPressure(agent, header, signal, false, decision.residentContext)
+          : await this.compactIfNeeded(agent, 'pressure', signal)
         if (result !== null) logResult(result, 'step pressure')
       } catch (error: unknown) {
         if (error instanceof TargetPressureConfigError) {
-          if (this.warnedPressureConfigTargets.has(error.targetKey)) return next()
+          if (this.warnedPressureConfigTargets.has(error.targetKey)) return decision
           this.warnedPressureConfigTargets.add(error.targetKey)
         }
         const message = error instanceof Error ? error.message : String(error)
         ctx.logger.warn(`step compaction failed: ${message}; continuing the turn`)
       }
-      return next()
-    })
+      return decision
+    }, { prepend: true })
     ctx.on('agent/status', ({ agent, status }) => {
       if (status === 'idle') this.overflowRetries.delete(agent)
     })
@@ -348,11 +352,13 @@ export class BasicCompactionEngine extends CompactionEngine {
     header: EpochHeader,
     signal: AbortSignal,
     requireBelowThreshold: boolean,
+    proposedResident?: UserMessage | null,
   ): Promise<CompactionResult | null> {
     const target = header.config
     const policy = resolveTargetPolicy(this.config, target)
     const meter = this.ctx.tokenMeter
-    let measurement = meter.measure(agent.session, header)
+    const measure = () => meter.measure(agent.session, header, proposedResident)
+    let measurement = measure()
     const prune = this.ctx.get('toolResultPruner')
     const info = await this.ctx.llm.resolveModelInfo(target.provider, target.model, signal)
     assertNoActiveCompaction(agent.session, 'automatic pressure compaction')
@@ -375,7 +381,7 @@ export class BasicCompactionEngine extends CompactionEngine {
     // summary range, then remeasure through the singleton replay fold.
     if (prune !== undefined) {
       prune.pruneSession(agent.session)
-      measurement = meter.measure(agent.session, header)
+      measurement = measure()
     }
     if (measurement.totalTokens < spec.thresholdTokens) return null
 
@@ -390,7 +396,7 @@ export class BasicCompactionEngine extends CompactionEngine {
         )
       }
       result = await this.compactRegion(range.start, range.end, agent, signal)
-      measurement = meter.measure(agent.session, header)
+      measurement = measure()
       if (measurement.totalTokens < spec.thresholdTokens) return result
     }
 

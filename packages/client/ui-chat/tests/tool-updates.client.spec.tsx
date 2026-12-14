@@ -10,6 +10,19 @@ import { en, zh } from '../src/client/locale.ts'
 
 afterEach(cleanup)
 
+it.each([['resident', '常驻'], ['append', '追加'], [undefined, undefined]] as const)('renders recorded submit mode %s without expanding text', (mode, label) => {
+  const text = '界'.repeat(20_000)
+  render(<ContextInjectionRow content={[{ type: 'text', text }]} source={{ kind: 'hooks-claude-code', ...mode && { submitContextMode: mode } }}
+    producer={{ role: 'inject', label: 'hooks-claude-code' }} form={null} t={makeTranslate(zh, commonZh)} />)
+  expect(screen.queryByText(text)).toBeNull()
+  if (label !== undefined) {
+    expect(screen.getByText(label)).toBeTruthy()
+    expect(screen.getByText('60000 字节')).toBeTruthy()
+  } else expect(screen.queryByText(/^(常驻|追加)$/)).toBeNull()
+  fireEvent.click(screen.getByRole('button'))
+  expect(screen.getByText(text)).toBeTruthy()
+})
+
 describe.each([
   { locale: 'en', t: makeTranslate(en, commonEn), title: 'Tools updated', summary: '2 added, 1 removed', added: 'Added: search, read_file', removed: 'Removed: old_search' },
   { locale: 'zh', t: makeTranslate(zh, commonZh), title: '工具已更新', summary: '新增 2 个，移除 1 个', added: '新增：search, read_file', removed: '移除：old_search' },

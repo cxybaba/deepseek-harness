@@ -597,6 +597,10 @@ export interface GenerateOptions<Purpose extends string = LlmRequestPurpose> {
    * to separate cursors; adapters may map it to model-hidden transport metadata.
    */
   sessionId?: Branded<'SessionId'>
+  /** Loop coordinates for diagnostics; never include in the provider request body. */
+  sessionStep?: { readonly turn: number; readonly step: number }
+  /** Adapter-only decorator for generation POSTs. Pass a static route label, never a configured URL. */
+  wrapModelFetch?: (endpoint: string, transport: typeof fetch) => typeof fetch
   /**
    * Provider-neutral classification for an auxiliary model call. Adapters may
    * map the purpose to model-hidden transport metadata. Ordinary conversation

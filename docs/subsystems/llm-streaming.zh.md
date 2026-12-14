@@ -436,6 +436,8 @@ declare class BlockAssembler {
 
 一次模型调用是一个完全组装好的 `GenerateOptions`。适配器以原始 [`StreamChunk`](#streamchunk--the-raw-protocol) 流作答；消费方用 [`BlockAssembler`](#blockassembler) 组装它。
 
+`ModelHttpRecord` 以适配器调用标识（`callId`）及其 fetch 序号（`attempt`）标记传输记录。`send` 位于调用 fetch 之前；`headers` 带有 HTTP 状态码，`transport-error` 表示 fetch 未返回响应就失败了。只有发送记录时，结果未知。请求指纹和覆盖范围见 [LLM 包](../../packages/llm/llm/README.zh.md#use-this-package)。
+
 源码：[`packages/llm/llm/src/types.ts`](../../packages/llm/llm/src/types.ts)
 
 提供方与模型发现使用小型、提供方无关的描述符。模型目录仅供参考：路由仍以已注册提供方为键。
@@ -702,6 +704,10 @@ interface GenerateOptions<Purpose extends string = LlmRequestPurpose> {
    * to separate cursors; adapters may map it to model-hidden transport metadata.
    */
   sessionId?: Branded<'SessionId'>
+  /** Loop coordinates for diagnostics; never include in the provider request body. */
+  sessionStep?: { readonly turn: number; readonly step: number }
+  /** Adapter-only decorator for generation POSTs. Pass a static route label, never a configured URL. */
+  wrapModelFetch?: (endpoint: string, transport: typeof fetch) => typeof fetch
   /**
    * Provider-neutral classification for an auxiliary model call. Adapters may
    * map the purpose to model-hidden transport metadata. Ordinary conversation
@@ -1277,6 +1283,22 @@ The provider topology changed: an adapter registered or unregistered routes, or 
 ```
 
 Source: [`packages/llm/llm/src/types.ts`](../../packages/llm/llm/src/types.ts)
+
+<a id="llmhttp-writer--bail"></a>
+
+#### `llm/http-writer` — bail
+
+Select the diagnostic writer for this dispatch's live Session.
+
+```ts cordis-catalog
+/** Select the diagnostic writer for this dispatch's live Session.
+ * @param options - call identity, including the loop position when applicable.
+ * @mode bail
+ */
+'llm/http-writer'(options: GenerateOptions): ((record: ModelHttpRecord) => void) | undefined
+```
+
+Source: [`packages/llm/llm/src/index.ts`](../../packages/llm/llm/src/index.ts)
 
 <a id="llmmodels-updated--emit"></a>
 

@@ -567,7 +567,7 @@ export function defineCoverageCases(group: CoverageGroup): void {
       const contexts = events(agent).filter(event => event.type === 'user/message' && event.data.source.kind !== 'user')
       expect(contexts.map(event => event.type === 'user/message' && event.data.source)).toEqual([
         { kind: 'policy' },
-        { kind: 'hooks-claude-code' },
+        { kind: 'hooks-claude-code', submitContextMode: 'append' },
       ])
     })
 

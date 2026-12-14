@@ -832,7 +832,7 @@ describe('pressure measurement and retention', () => {
     const result = await compactIfNeeded(compact, session, 'pressure', 'fallback')
     expect(result).not.toBeNull()
     expect(session.requestHeader()?.config.model).toBe('actual')
-    expect(measure.mock.calls[0]).toEqual([session, session.requestHeader()])
+    expect(measure.mock.calls[0]).toEqual([session, session.requestHeader(), undefined])
   })
 
   it('declines when envelope pressure is high but the surface has no compactable range', async () => {
@@ -2100,6 +2100,21 @@ describe('automatic listener and loader composition', () => {
     await preStep(ctx, agent(small, MODEL))
     expect(small.snapshotEvents().some(event => event.type === 'compaction/start')).toBe(false)
     expect(compact.calls).toHaveLength(1)
+  })
+
+  it('considers a changed resident before admission without summarizing or committing either version', async () => {
+    const ctx = createContext(1000), session = conversation(2), owner = agent(session, MODEL)
+    const compact = service({ thresholdRatio: 0.5, retainTokens: 50 }, ctx)
+    const prefix = (value: string) => createUserMessage({ source: { kind: 'test' }, content: [{ type: 'text', text: value }] })
+    const old = prefix('resident-old'), replacement = prefix('resident-new'.repeat(80))
+    session.append('request/resident-context', { message: old })
+    expect(ctx.tokenMeter.measure(session).totalTokens).toBeLessThan(500)
+    ctx.on('agent/pre-step', async (_payload, next) => ({ ...await next(), residentContext: replacement }))
+    const decision = await preStep(ctx, owner)
+    expect(decision).toMatchObject({ kind: 'enter', residentContext: replacement })
+    expect(session.residentContext()).toEqual(old)
+    expect(compact.calls).toHaveLength(1)
+    expect(JSON.stringify(compact.calls[0]?.input.messages)).not.toMatch(/resident-(old|new)/)
   })
 
   it('skips pre-step pressure when the step signal is already aborted', async () => {

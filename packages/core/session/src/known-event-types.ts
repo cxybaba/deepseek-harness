@@ -52,6 +52,8 @@ export const KNOWN_SESSION_EVENT_TYPES: ReadonlySet<string> = new Set([
   'plan/mode',
   'request/context',
   'request/header',
+  'request/http',
+  'request/resident-context',
   'sandbox/mode',
   'schedule/change',
   'session-log-deepseek/delivery-accepted',

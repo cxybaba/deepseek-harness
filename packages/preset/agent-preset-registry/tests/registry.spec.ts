@@ -16,6 +16,31 @@ afterEach(async () => { for (const ctx of contexts.splice(0)) await ctx.fiber.di
 async function setup() { const ctx = await harness(); contexts.push(ctx); return ctx }
 
 describe('declarative preset revisions', () => {
+  it('mounts and displays the same scoped flags without changing shared rows or inserting missing ones', async () => {
+    const ctx = await harness({ pluginFlags: { standard: { local: { hidden: true } }, broken: { absent: { hidden: true } } } })
+    contexts.push(ctx)
+    const row = { id: 'local', name: plugin('contribute'), config: { tool: 'local' } }
+    const plugins = [{ id: 'delegation', name: 'cordis:group', group: true, config: [row] }]
+    for (const id of ['standard', 'minimal', 'broken']) await declare(ctx, { id, plugins })
+    expect((await ctx.agentPresets.readDocument('standard')).content).toContain('hidden: true')
+    expect((await ctx.agentPresets.readDocument('minimal')).content).not.toContain('hidden:')
+    expect(ctx.tools.getAll(await agentOn(ctx, 'first', 'standard'))).toHaveLength(0)
+    expect(ctx.tools.getAll(await agentOn(ctx, 'second', 'minimal')).map(t => t.name)).toEqual(['local'])
+    expect((await ctx.agentPresets.resolve('broken')).broken).toContain('Missing pluginFlags rows in preset broken: absent')
+    expect(row.config).toEqual({ tool: 'local' })
+  })
+
+  it.each([
+    { configs: [{}, {}], error: 'Ambiguous pluginFlags row' },
+    { configs: [false], error: 'requires an object config' },
+    { configs: [{ __jsExpr: '({})' }], error: 'requires an object config' },
+  ])('reports unusable flag targets without silently replacing a config', async ({ configs, error }) => {
+    const ctx = await harness({ pluginFlags: { standard: { local: { hidden: false } } } })
+    contexts.push(ctx)
+    await declare(ctx, { id: 'standard', plugins: configs.map(config => ({ id: 'local', name: plugin('contribute'), config })) })
+    expect((await ctx.agentPresets.resolve('standard')).broken).toContain(error)
+  })
+
   it('eagerly scopes tool and prompt registrations and shares one revision across Agents', async () => {
     const ctx = await setup()
     await declare(ctx, contribution('standard'))

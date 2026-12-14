@@ -56,6 +56,7 @@ The generated [configuration catalog](../../../docs/config-catalog.md#deepseek-a
 - **A loader tool.** The model calls `skill` with the exact skill name and receives the full instruction body plus resource guidance in a canonical `<skill_content>` block; the result is retained as ordinary tool history.
 - **Explicit user invocation.** A `/name` token in direct user input that names a user-invocable skill injects that skill's instructions into the step, without the model having to load it.
 - **Live catalog updates.** Later membership, description, model-invocability, or completeness changes append a replacement catalog; removing every skill appends an empty catalog that retires older names.
+- **After compaction.** The first conversation request, including a retry of the same step, still carries the full catalog accepted for that step. A catalog that remains visible is not appended again.
 
 ### Observable success and failures
 

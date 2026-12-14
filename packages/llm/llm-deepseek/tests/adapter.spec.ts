@@ -8,6 +8,7 @@ import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { Context, LoggerLevel, Service } from '@deepseek-ai/cordis'
+import { createHash } from 'node:crypto'
 import LocalAttachments from '@deepseek-ai/dsh-attachment-local'
 import AgentRegistry from '@deepseek-ai/dsh-agent'
 import type { Agent } from '@deepseek-ai/dsh-agent'
@@ -76,6 +77,24 @@ declare module '@deepseek-ai/dsh-deepseek-llm-api-extensions/types' {
 }
 
 describe('direct Messages HTTP', () => {
+  it('records each received POST on its own session, without adding diagnostic messages', async () => {
+    const http = await endpoint()
+    const { ctx } = await context()
+    await ctx.plugin(LlmRuntime)
+    await ctx.plugin(SessionStore)
+    ctx.llm.registerAdapter(['deepseek-official'], adapter({ baseURL: http.url }))
+    const session = ctx.sessions.create()
+    for (const step of [1, 2]) {
+      await chunks(ctx.llm.stream(options({ sessionId: session.id, sessionStep: { turn: 1, step }, messages: [user(`step ${step}`)] })))
+    }
+    const sends = session.snapshotEvents().filter(e => e.type === 'request/http' && e.data.phase === 'send')
+    expect(sends).toHaveLength(2)
+    for (const [i, event] of sends.entries()) {
+      const sha256 = createHash('sha256').update(JSON.stringify(http.requests[i]?.body)).digest('hex')
+      expect(event).toMatchObject({ ignorable: true, data: { turn: 1, step: i + 1, attempt: 1, body: { sha256 } } })
+    }
+    expect(session.deriveMessages()).toEqual([])
+  })
   it('continues through Messages with assistant blocks in saved user history', async () => {
     const http = await endpoint()
     const notice = createUserMessage({ source: { kind: 'saved-notice' }, content: [

@@ -54,11 +54,12 @@ contributor 必须声明它返回的每个键；返回未声明或非字符串�
 
 ### 选择 Harness 主目录
 
-唯一配置字段决定暴露为 `DSH_HOME` 的主目录；默认解析顺序为 `dshHome` 配置、环境变量 `$DSH_HOME`，然后是 `~/.dsh`。
+单会话部署可通过 `rootEnvAllowlist` 将指定的非机密宿主信息传给根会话的 Bash、PowerShell 和 Claude Code 命令钩子。只接受完整的大写环境变量名，不接受通配符或 `DSH_*`。未设置的变量不传，空值仍为空值。子会话、侧会话和无 agent 调用不会获得此额外环境。不改变普通环境变量继承或子进程凭据过滤。请勿加入凭据，也不要在多会话共享的宿主上启用会话专属信息。
 
 | 字段 | 默认值 | 含义 |
 |---|---|---|
 | `dshHome` | `$DSH_HOME`，然后 `~/.dsh` | 暴露为 `DSH_HOME` 的 Harness 主目录绝对路径 |
+| `rootEnvAllowlist` | `[]` | 额外传给普通根会话的宿主变量 |
 
 生成的[配置目录](../../../docs/config-catalog.zh.md#deepseek-aidsh-shell-env)是每个受支持字段及其 JSDoc 的穷尽式真源。
 

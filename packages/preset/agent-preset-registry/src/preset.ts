@@ -13,6 +13,8 @@ export interface AgentPreset {
 export interface Config {
   /** Deployment default when the caller omits a preset. Without one, such a caller fails. */
   default?: string
+  /** Boolean plugin config fields by preset id, then existing plugin row id. */
+  pluginFlags?: Record<string, Record<string, Record<string, boolean>>>
   /** User-selected default; edited through Settings. */
   selectedDefault: Volatile<string | undefined>
 }

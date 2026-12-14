@@ -25,6 +25,8 @@ interface UserMessage extends MessageBase {
  * compact raw streams so persistence stores one durable settlement per attempt.
  */
 interface SessionEventMap {
+  /** Ignorable wire diagnostics, never a model-visible message. */
+  'request/http': ModelHttpRecord & { sessionId: SessionId; provider: string; model: string; purpose?: string; turn?: number; step?: number }
   /**
    * Opens turn `turn` before the loop claims queued input or runs pre-step.
    * Rejection, empty input, cancellation, or failure may close it with no
@@ -145,6 +147,8 @@ interface SessionEventMap {
    * prepared call's capabilities determine adapter representation.
    */
   'request/context': RequestContext
+  /** Replaces the user-level text preceding ordinary history, outside compactable ranges. Null releases it. */
+  'request/resident-context': { message: UserMessage | null }
   /**
    * Separates inherited or restored history from later lifecycle-owned work.
    * This log-only marker need not be at {@link Session.firstLiveSeq}: a fork
@@ -674,13 +678,14 @@ declare class Session {
    * @returns an immutable snapshot for LLM request projection, including historical addition definitions.
    */
   toolHistory(): ToolHistory;
+  /** @returns the most recently committed resident text, also after resume or fork. */
+  residentContext(): UserMessage | null;
   /**
    * Derive the LLM message history by walking the ordered sequences of
    * message-producing events maintained by `surfaceOp` markers. The
-   * surface is the single source of derived history: every message-producing
-   * append records its `surfaceOp`, so a raw event with no marker (a chunk, a
-   * turn boundary) is correctly absent, and a compaction `replace` deletes the
-   * shadowed nodes from the derivation. The projection rules are
+   * surface supplies compactable history; the accepted resident event, if any,
+   * contributes one user message after the leading system and developer messages.
+   * A compaction `replace` deletes only shadowed surface nodes. The projection rules are
    * {@link deriveEventMessage}, with logged message projections applied
    * without changing node membership or message identity.
    *

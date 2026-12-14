@@ -100,6 +100,14 @@
   color: var(--dsw-alias-label-primary);
 }
 
+.mode {
+  padding-inline: 5px;
+  border-radius: var(--dsw-radius-sm);
+  color: var(--dsw-alias-label-secondary);
+  background: var(--dsw-alias-interactive-bg-hover);
+  white-space: nowrap;
+}
+
 .percent {
   font-weight: 500;
   color: var(--dsw-alias-label-primary);

@@ -137,13 +137,14 @@ const trajectoryMessageDefinition: ConversationNodeDefinition<MessageNode> = {
   kind: 'trajectory-input-message',
   target: 'trajectory',
   match: (event) => {
-    return event.type === 'user/message' || event.type === 'developer/message'
+    return event.type === 'user/message' || event.type === 'developer/message' || (event.type === 'request/resident-context' && event.data.message !== null)
       ? { id: String(event.seq), role: 'start' }
       : null
   },
   start: (_context, match, reader) => {
-    if (match.event.type === 'developer/message') {
+    if (match.event.type === 'developer/message' || match.event.type === 'request/resident-context') {
       const { seq, time, data: { message } } = match.event
+      if (message === null) throw new Error('trajectory-input-message start requires resident text')
       return {
         kind: 'context',
         seq,

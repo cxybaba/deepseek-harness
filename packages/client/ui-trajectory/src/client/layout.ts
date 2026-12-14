@@ -147,7 +147,12 @@ function inputCellDetail(node: InputNode, t: TrajectoryTranslate): Pick<
       startedAt: finiteTime(node.time),
     }
   }
-  const preview = previewContent(node.content)
+  const source = node.source
+  const mode = node.kind === 'context' && typeof source === 'object' && source !== null && 'kind' in source
+    && source.kind === 'hooks-claude-code' && 'submitContextMode' in source ? source.submitContextMode : undefined
+  const submitLabel = mode === 'resident' || mode === 'append'
+    ? t(mode === 'resident' ? 'layout.residentSubmit' : 'layout.appendSubmit', { event: 'UserPromptSubmit' }) : undefined
+  const preview = submitLabel === undefined ? previewContent(node.content) : ''
   const previewMarkdown = preview === '' ? undefined : preview
   const images = imageBlockCount(node.content)
   const files = fileBlockCount(node.content)
@@ -158,7 +163,7 @@ function inputCellDetail(node: InputNode, t: TrajectoryTranslate): Pick<
     files > 0 ? t('layout.fileAttachments', { count: files }) : undefined,
   ].filter((value): value is string => value !== undefined).join(' · ')
   return {
-    text: attachmentSummary,
+    text: submitLabel ?? attachmentSummary,
     ...(previewMarkdown === undefined ? {} : { previewMarkdown }),
     sourceSeq: node.seq,
     messageSource: node.source,

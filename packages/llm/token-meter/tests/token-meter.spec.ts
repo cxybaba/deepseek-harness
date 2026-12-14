@@ -292,6 +292,20 @@ describe('TokenMeter pricing', () => {
 })
 
 describe('replay anchors and surface folds', () => {
+  it('prices only the selected resident against the version in a usage sample, never as a compactable node', () => {
+    const m = meter(), session = Session.create(brandString<SessionId>('resident-pressure')), h = header('small')
+    const text = (size: number) => createUserMessage({ source: { kind: 'test' }, content: [{ type: 'text', text: 'a'.repeat(size) }] })
+    const a = text(100), b = text(1000)
+    session.append('request/resident-context', { message: a })
+    appendSuccessfulCall(session, h, { usage: { inputTokens: 600, outputTokens: 4 } })
+    const prior = m.measure(session, h), next = m.measure(session, h, b)
+    expect(prior.baseline.kind).toBe('usage')
+    expect(next.totalTokens - prior.totalTokens).toBe(m.estimateMessage(b) - m.estimateMessage(a))
+    expect(next.nodes).toEqual(prior.nodes)
+    expect(m.measure(session, h, null).totalTokens).toBe(prior.totalTokens - m.estimateMessage(a))
+    session.append('request/resident-context', { message: b })
+    expect(m.measure(session, h).totalTokens).toBe(next.totalTokens)
+  })
   const USAGE: TokenUsage = {
     inputTokens: 20,
     cacheReadTokens: 3,
