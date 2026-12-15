@@ -49,6 +49,12 @@ const COMPACTION_INSTRUCTION = [
   '',
 ].join('\n')
 
+const RESIDENT_EXCLUSION = [
+  '- The first user message is persistent context and will be supplied separately.',
+  'You MUST NOT quote, paraphrase, summarize, or refer to it in the checkpoint, even if an earlier checkpoint repeats it.',
+  'Keep task-specific requirements and corrections from later messages.',
+].join(' ')
+
 /** Framing that makes the replacement user message established context. */
 const CHECKPOINT_PREAMBLE =
   'This is an automatically generated checkpoint condensing an earlier span of the conversation to free up context. Treat the captured context as established background and build on it without restating it. Continue the task directly from the messages that follow, without acknowledging this checkpoint.'
@@ -92,7 +98,8 @@ export type SummaryResult = {
 /**
  * Run the default cache-reusing `ctx.llm.stream()` summarization call: replay
  * the conversation prefix, then append the compaction instruction as the final
- * user message so the provider's warm prefix cache is reused.
+ * user message. Resident replay preserves the last request's reasoning effort
+ * because a different adapter default can prevent cache reuse.
  * @param ctx - context providing the LLM service.
  * @param config - resolved backend configuration.
  * @param input - replayed conversation prefix (system, tools, and leading messages) to condense.
@@ -119,11 +126,14 @@ export async function summarizeWithLlm(
     )
   }
 
+  const route = agent.session.requestHeader()?.config
   const prefix = config.replayResidentPrefix && configured === undefined
-    ? residentPrefix(input.messages, agent, target)
+    && route?.provider === target.provider && route.model === target.model
+    ? residentPrefix(input.messages, agent)
     : undefined
+  const reasoningEffort = prefix === undefined ? undefined : route?.reasoningEffort
   const instruction = prefix === undefined ? COMPACTION_INSTRUCTION
-    : COMPACTION_INSTRUCTION + '- The first user message is persistent context. Exclude it from the checkpoint.\n'
+    : `${COMPACTION_INSTRUCTION}${RESIDENT_EXCLUSION}\n`
   const assembler = new BlockAssembler()
   const messages: RequestMessage[] = [
     ...prefix ?? input.messages,
@@ -135,6 +145,7 @@ export async function summarizeWithLlm(
   const options: GenerateOptions = {
     provider: target.provider,
     model: target.model,
+    ...reasoningEffort === undefined ? {} : { reasoningEffort },
     messages,
     toolHistory: agent.session.toolHistory(),
     ...input.tools === undefined ? {} : { tools: [...input.tools] },
@@ -168,10 +179,8 @@ export async function summarizeWithLlm(
  * exactly the selected prefix. A whole-history overflow reduction must not
  * reintroduce the extra input that contributed to the overflow.
  */
-function residentPrefix(selected: readonly Message[], agent: Agent, target: SummaryRoute): Message[] | undefined {
+function residentPrefix(selected: readonly Message[], agent: Agent): Message[] | undefined {
   const session = agent.session
-  const route = session.requestHeader()?.config
-  if (route?.provider !== target.provider || route.model !== target.model) return undefined
   const resident = session.residentContext()
   if (resident === null) return undefined
   const history = session.deriveMessages()

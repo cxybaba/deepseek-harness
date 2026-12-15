@@ -960,7 +960,7 @@ export interface BasicCompactionConfig extends CompactionPolicyConfig {
   modelPolicies?: ModelCompactPolicyConfig[]
   /** Enable automatic step-boundary pressure and overflow-recovery listeners. Defaults to `true`. */
   auto?: boolean
-  /** Replay committed resident text as context for same-route prefix summaries. Defaults to false. */
+  /** Replay resident text and the last request's reasoning effort for same-route prefix summaries. Defaults to false. */
   replayResidentPrefix?: boolean
 }
 

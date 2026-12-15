@@ -1447,10 +1447,13 @@ describe('default one-shot summarizer', () => {
 
   it.each([
     ['head', true, 0, 1, true],
+    ['default effort', true, 0, 1, true],
+    ['lower effort', true, 0, 1, true],
     ['disabled', false, 0, 1, false],
     ['middle', true, 2, 3, false],
     ['whole history', true, 0, 5, false],
     ['separate summary route', true, 0, 1, false],
+    ['explicit same model', true, 0, 1, false],
     ['changed header', true, 0, 1, false],
     ['no resident', true, 0, 1, false],
   ] as const)('replays only a matching resident prefix: %s', async (scenario, enabled, first, last, reused) => {
@@ -1458,20 +1461,39 @@ describe('default one-shot summarizer', () => {
       auto: false,
       replayResidentPrefix: enabled,
       ...scenario === 'separate summary route' ? { summarizationProvider: MODEL, summarizationModel: 'other' } : {},
+      ...scenario === 'explicit same model' ? { summarizationProvider: MODEL, summarizationModel: MODEL } : {},
     })
     const session = conversation(3, undefined, 'SYSTEM')
     const resident = createUserMessage({ source: { kind: 'test' }, content: [{ type: 'text', text: 'persistent rules' }] })
     if (scenario !== 'no resident') session.append('request/resident-context', { message: resident })
-    if (scenario === 'changed header') {
-      session.append('request/header', { header: { config: { provider: MODEL, model: 'other' } }, reason: 'change' })
+    const reasoningEffort = brandString<ReasoningEffortId>(scenario === 'lower effort' ? 'low' : 'high')
+    vi.spyOn(adapter, 'resolveModel').mockImplementation(async (provider, model) => ({
+      provider, id: model, name: model,
+      reasoning: { efforts: [{ id: reasoningEffort, name: reasoningEffort }] },
+    }))
+    if (scenario !== 'default effort') {
+      const model = scenario === 'changed header' ? 'other' : MODEL
+      session.append('request/header', { header: { config: { provider: MODEL, model, reasoningEffort } }, reason: 'change' })
     }
     const before = session.deriveMessages()
     const nodes = session.surface.nodes.slice(1)
     const result = await compact.compactRegion(nodes[first]!, nodes[last]!, agent(session, MODEL), SIGNAL)
     const messages = adapter.lastOptions!.messages
+    if (reused && scenario !== 'default effort') expect(adapter.lastOptions!.reasoningEffort).toBe(reasoningEffort)
+    else expect(adapter.lastOptions).not.toHaveProperty('reasoningEffort')
     const ordinary = before.filter(message => message.id !== resident.id)
     expect(messages.slice(0, -1)).toEqual(reused ? before.slice(0, 4) : [ordinary[0], ...ordinary.slice(first + 1, last + 2)])
-    expect(JSON.stringify(messages.at(-1)).includes('Exclude it from the checkpoint')).toBe(reused)
+    const instruction = messages.at(-1)?.content[0]
+    const text = instruction?.type === 'text' ? instruction.text : ''
+    if (reused) {
+      expect(text.endsWith([
+        '- The first user message is persistent context and will be supplied separately.',
+        'You MUST NOT quote, paraphrase, summarize, or refer to it in the checkpoint, even if an earlier checkpoint repeats it.',
+        'Keep task-specific requirements and corrections from later messages.\n',
+      ].join(' '))).toBe(true)
+    } else {
+      expect(text).not.toContain('The first user message')
+    }
     expect(result.shadowedSeqs).toEqual(nodes.slice(first, last + 1))
     expect(session.residentContext()).toEqual(scenario === 'no resident' ? null : resident)
   })
