@@ -5612,6 +5612,8 @@ export interface Config {
 ```ts config-catalog
 /** Model-facing skill catalog configuration. */
 export interface Config {
+  /** Register the skill tool, catalog and direct user invocations. Defaults to true. */
+  enabled?: boolean
   /** Maximum normalized description length rendered in the session catalog; minimum 3. */
   catalogDescriptionMaxLength?: number
   /** Exact skill names omitted from this tool's catalog, named loads and user invocations. */

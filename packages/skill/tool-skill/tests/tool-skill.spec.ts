@@ -196,6 +196,22 @@ async function mintAgentScope(ctx: Context, subject: string | Agent): Promise<{ 
 }
 
 describe('dsh-tool-skill', () => {
+  it('leaves the registry available without a tool, catalog or slash injection when disabled', async () => {
+    const home = await tempDir('disabled-skills')
+    const ctx = await setup(home, { enabled: false })
+    try {
+      ctx.skills.register({ name: 'sample', description: 'Example', source: 'runtime', content: 'body' })
+      expect(await ctx.skills.get('sample', { cwd: home })).toMatchObject({ content: 'body' })
+      expect(ctx.tools.getAll()).toEqual([])
+      const request = createUserMessage({ content: [{ type: 'text', text: '/sample' }], source: { kind: 'user' } })
+      const agent = agentForCwd(home)
+      expect(await proposeStep(ctx, agent, [request])).toEqual({ kind: 'enter', messages: [request] })
+      expect(await composePrefixForAgent(ctx, agent)).toEqual([])
+    } finally {
+      await ctx.fiber.dispose()
+    }
+  })
+
   it('registers the skill tool schema and removes it on dispose', async () => {
     const ctx = new Context()
     provideWorkingDirectoryFixture(ctx)

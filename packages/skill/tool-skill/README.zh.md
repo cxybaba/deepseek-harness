@@ -35,7 +35,7 @@ agent 可以在会话期间发现并加载 skill。对于注册了 `skill` 工�
 
 ### 挂载与配置
 
-与 skill 注册表和至少一个提供方一起加载该插件。唯一配置项限制目录中渲染的规范化描述长度。
+与 skill 注册表和至少一个提供方一起加载该插件。如果预设通过钩子提供技能目录，可在该预设中将 `enabled` 设为 `false`。
 
 ```yaml
 - name: '@deepseek-ai/dsh-skill'
@@ -45,6 +45,7 @@ agent 可以在会话期间发现并加载 skill。对于注册了 `skill` 工�
 
 | 字段 | 默认值 | 含义 |
 |---|---|---|
+| `enabled` | `true` | 设为 `false` 时跳过工具注册、目录注入和用户的 `/name` 直接调用。其他消费方仍可使用注册表。 |
 | `catalogDescriptionMaxLength` | `500` | 会话目录中渲染的规范化描述最大长度；最小为 3 |
 | `excludedSkills` | `[]` | 此工具按确切名称排除的 Skill，对会话目录、按名加载和用户的 `/name` 调用均生效 |
 

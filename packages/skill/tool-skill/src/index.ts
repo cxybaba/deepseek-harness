@@ -63,6 +63,8 @@ function catalogSourceEntries(
 
 /** Model-facing skill catalog configuration. */
 export interface Config {
+  /** Register the skill tool, catalog and direct user invocations. Defaults to true. */
+  enabled?: boolean
   /** Maximum normalized description length rendered in the session catalog; minimum 3. */
   catalogDescriptionMaxLength?: number
   /** Exact skill names omitted from this tool's catalog, named loads and user invocations. */
@@ -71,17 +73,17 @@ export interface Config {
 
 /** Validate and default the model-facing skill catalog configuration. */
 export const Config: z<Config> = z.object({
+  enabled: z.boolean().default(true),
   catalogDescriptionMaxLength: z.number().default(DEFAULT_CATALOG_DESCRIPTION_MAX_LENGTH),
   excludedSkills: z.array(z.string()).default([]),
 })
 
 /**
- * Register the model-facing skill loader and its visibility-matched
- * durable session catalog. The catalog is emitted only when the calling agent
- * resolves this plugin's exact tool registration; a restriction or scoped
- * same-name shadow therefore removes both the schema and its call guidance.
+ * Register the model-facing loader and both pre-step listeners together.
+ * A preset can leave skill discovery to a separate context provider.
  */
 export function apply(ctx: Context, config: Config = {}): void {
+  if (config.enabled === false) return
   const catalogDescriptionMaxLength = config.catalogDescriptionMaxLength ?? DEFAULT_CATALOG_DESCRIPTION_MAX_LENGTH
   assertPositiveInteger('catalogDescriptionMaxLength', catalogDescriptionMaxLength, 3)
 

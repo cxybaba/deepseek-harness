@@ -35,7 +35,7 @@ Use it when agents should discover and load skills during a session. Skip it whe
 
 ### Mount and configure
 
-Load the plugin together with the skill registry and at least one provider. The only configuration caps the normalized description length rendered in the catalog.
+Load the plugin together with the skill registry and at least one provider. If a hook supplies the catalog in a preset, set `enabled` to `false` for that preset.
 
 ```yaml
 - name: '@deepseek-ai/dsh-skill'
@@ -45,6 +45,7 @@ Load the plugin together with the skill registry and at least one provider. The 
 
 | Field | Default | Meaning |
 |---|---|---|
+| `enabled` | `true` | Set to `false` to skip the tool, catalog and direct `/name` invocations. The registry remains available to other consumers. |
 | `catalogDescriptionMaxLength` | `500` | Maximum normalized description length rendered in the session catalog; minimum 3 |
 | `excludedSkills` | `[]` | Exact skill names this tool omits from the session catalog, named loads and user `/name` invocations |
 
