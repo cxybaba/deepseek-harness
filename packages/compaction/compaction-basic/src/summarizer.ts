@@ -16,6 +16,7 @@ interface SummaryConfig {
   readonly summarizationProvider: string
   readonly summarizationModel: string
   readonly maxTokens: number
+  readonly replayResidentPrefix: boolean
 }
 
 /** Exact provider/model pair that receives one summarization request. */
@@ -33,40 +34,19 @@ const SUMMARY_CLOSE_TAG = '</compacted-summary>'
  * request, so the provider's KV cache is reused instead of invalidated.
  */
 const COMPACTION_INSTRUCTION = [
-  'You are now acting as a compaction engine for this AI coding assistant. Condense the conversation ABOVE into a structured checkpoint that lets another model resume the work with no loss of essential context.',
+  'You are performing a CONTEXT CHECKPOINT COMPACTION. Create a handoff summary for another LLM that will resume the task.',
   '',
-  'Output EXACTLY the Markdown structure below: keep every section, in order. Use terse bullets, not prose paragraphs. Write "(none)" for an empty section — never drop a section.',
+  'Include:',
+  '- Current progress and key decisions made',
+  '- Important context, constraints, or user preferences',
+  '- What remains to be done (clear next steps)',
+  '- Any critical data, examples, or references needed to continue',
   '',
-  '## Primary Request and Intent',
-  "- [the user's original and evolving goals; quote verbatim where the exact wording matters]",
+  'Be concise, structured, and focused on helping the next LLM seamlessly continue the work.',
   '',
-  '## Key Technical Concepts',
-  '- [technologies, frameworks, patterns, and conventions in play]',
+  '- Output only the checkpoint text: do not call any tool.',
+  `- If the conversation contains an earlier ${SUMMARY_OPEN_TAG} block, preserve facts that are still true and merge newer information into this summary instead of copying it forward.`,
   '',
-  '## Files and Code',
-  '- [exact path: why it matters, key changes or snippets]',
-  '',
-  '## Errors and Fixes',
-  '- [error: how it was resolved, plus any related user feedback]',
-  '',
-  '## Pending Jobs',
-  '- [explicitly requested work not yet completed]',
-  '',
-  '## Current Work',
-  '- [precisely what was in progress at this checkpoint]',
-  '',
-  '## Next Step',
-  '- [the single next action, directly in line with the most recent request, or "(none)"]',
-  '',
-  '## Critical Context',
-  '- [decisions and their rationale, constraints, user preferences, open questions, data needed to continue]',
-  '',
-  'Rules:',
-  '- Write concise English engineering prose. Preserve exact file paths, commands, error strings, identifiers, numeric values, function signatures, and syntax fragments.',
-  '- Capture user feedback and explicit instructions faithfully, especially corrections.',
-  '- Do NOT mention this summarization request or that the context was compacted.',
-  '- Output only the checkpoint text: do not call any tool or take any other action.',
-  `- If the conversation already contains a ${SUMMARY_OPEN_TAG} block, it is a PRIOR checkpoint. Do not copy it forward verbatim: preserve still-true facts, drop stale ones, and merge newer information into a single consolidated summary under the same structure.`,
 ].join('\n')
 
 /** Framing that makes the replacement user message established context. */
@@ -139,12 +119,17 @@ export async function summarizeWithLlm(
     )
   }
 
+  const prefix = config.replayResidentPrefix && configured === undefined
+    ? residentPrefix(input.messages, agent, target)
+    : undefined
+  const instruction = prefix === undefined ? COMPACTION_INSTRUCTION
+    : COMPACTION_INSTRUCTION + '- The first user message is persistent context. Exclude it from the checkpoint.\n'
   const assembler = new BlockAssembler()
   const messages: RequestMessage[] = [
-    ...input.messages,
+    ...prefix ?? input.messages,
     deepFreeze({
       role: 'user',
-      content: [{ type: 'text', text: COMPACTION_INSTRUCTION }],
+      content: [{ type: 'text', text: instruction }],
     }),
   ]
   const options: GenerateOptions = {
@@ -176,6 +161,27 @@ export async function summarizeWithLlm(
     maxTokens: config.maxTokens,
     ...(assembler.usage === undefined ? {} : { usage: assembler.usage }),
   }
+}
+
+/**
+ * Reuse the committed message order only when removing the resident reproduces
+ * exactly the selected prefix. A whole-history overflow reduction must not
+ * reintroduce the extra input that contributed to the overflow.
+ */
+function residentPrefix(selected: readonly Message[], agent: Agent, target: SummaryRoute): Message[] | undefined {
+  const session = agent.session
+  const route = session.requestHeader()?.config
+  if (route?.provider !== target.provider || route.model !== target.model) return undefined
+  const resident = session.residentContext()
+  if (resident === null) return undefined
+  const history = session.deriveMessages()
+  const length = selected.length + 1
+  if (length >= history.length) return undefined
+  const index = history.indexOf(resident)
+  if (index < 0 || index >= selected.length) return undefined
+  // The surface shares frozen message objects with the selected region.
+  if (!selected.every((message, i) => message === history[i < index ? i : i + 1])) return undefined
+  return history.slice(0, length)
 }
 
 /**

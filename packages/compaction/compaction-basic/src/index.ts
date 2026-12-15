@@ -149,6 +149,7 @@ export class BasicCompactionEngine extends CompactionEngine {
     maxOverflowRetries: maxOverflowRetriesSchema,
     modelPolicies: z.array(modelPolicy),
     auto: z.boolean(),
+    replayResidentPrefix: z.boolean(),
   })
 
   /** Resolved and validated compaction configuration. */
@@ -310,7 +311,7 @@ export class BasicCompactionEngine extends CompactionEngine {
     const config = target === undefined
       ? this.config
       : resolveTargetPolicy(this.config, target)
-    return summarizeWithLlm(this.ctx, config, input, agent, target, signal)
+    return summarizeWithLlm(this.ctx, { ...config, replayResidentPrefix: this.config.replayResidentPrefix }, input, agent, target, signal)
   }
 
   /**

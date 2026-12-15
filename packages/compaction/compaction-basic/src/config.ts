@@ -40,6 +40,7 @@ const BASIC_COMPACT_CONFIG_KEYS: ReadonlySet<string> = new Set([
   ...POLICY_CONFIG_KEYS,
   'modelPolicies',
   'auto',
+  'replayResidentPrefix',
 ])
 
 /** Complete exact-target override key set. */
@@ -70,6 +71,10 @@ export function resolveConfig(config: BasicCompactionConfig = {}): ResolvedConfi
   validatePolicy(config, 'BasicCompactionConfig')
   if (config.auto !== undefined && typeof config.auto !== 'boolean') {
     throw new Error('BasicCompactionConfig: auto must be a boolean')
+  }
+
+  if (config.replayResidentPrefix !== undefined && typeof config.replayResidentPrefix !== 'boolean') {
+    throw new Error('BasicCompactionConfig: replayResidentPrefix must be a boolean')
   }
 
   const headroomTokens = config.headroomTokens ?? 65_536
@@ -106,6 +111,7 @@ export function resolveConfig(config: BasicCompactionConfig = {}): ResolvedConfi
     maxOverflowRetries: config.maxOverflowRetries ?? 1,
     modelPolicies,
     auto: config.auto ?? true,
+    replayResidentPrefix: config.replayResidentPrefix ?? false,
   })
 }
 

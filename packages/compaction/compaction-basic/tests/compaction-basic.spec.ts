@@ -326,6 +326,7 @@ describe('compact configuration and defaults', () => {
       maxOverflowRetries: 1,
       modelPolicies: [],
       auto: true,
+      replayResidentPrefix: false,
     })
     expect(Object.isFrozen(resolved)).toBe(true)
   })
@@ -518,6 +519,7 @@ describe('compact configuration and defaults', () => {
       [{ compactionRetries: -1 }, /compactionRetries/],
       [{ maxOverflowRetries: -1 }, /maxOverflowRetries/],
       [{ auto: 'yes' }, /auto must be a boolean/],
+      [{ replayResidentPrefix: 1 }, /replayResidentPrefix must be a boolean/],
       [{ summarizationProvider: 1 }, /summarizationProvider must be a string/],
       [{ summarizationModel: 1 }, /summarizationModel must be a string/],
       [{ summarizationProvider: MODEL }, /must be set together/],
@@ -1443,6 +1445,37 @@ describe('default one-shot summarizer', () => {
     if (system !== undefined) expect(session.surface.nodes[0]).toBe(nodes[0])
   })
 
+  it.each([
+    ['head', true, 0, 1, true],
+    ['disabled', false, 0, 1, false],
+    ['middle', true, 2, 3, false],
+    ['whole history', true, 0, 5, false],
+    ['separate summary route', true, 0, 1, false],
+    ['changed header', true, 0, 1, false],
+    ['no resident', true, 0, 1, false],
+  ] as const)('replays only a matching resident prefix: %s', async (scenario, enabled, first, last, reused) => {
+    const { adapter, compact } = await summarizerHarness([{ type: 'text', text: 'summary' }], undefined, MODEL, {
+      auto: false,
+      replayResidentPrefix: enabled,
+      ...scenario === 'separate summary route' ? { summarizationProvider: MODEL, summarizationModel: 'other' } : {},
+    })
+    const session = conversation(3, undefined, 'SYSTEM')
+    const resident = createUserMessage({ source: { kind: 'test' }, content: [{ type: 'text', text: 'persistent rules' }] })
+    if (scenario !== 'no resident') session.append('request/resident-context', { message: resident })
+    if (scenario === 'changed header') {
+      session.append('request/header', { header: { config: { provider: MODEL, model: 'other' } }, reason: 'change' })
+    }
+    const before = session.deriveMessages()
+    const nodes = session.surface.nodes.slice(1)
+    const result = await compact.compactRegion(nodes[first]!, nodes[last]!, agent(session, MODEL), SIGNAL)
+    const messages = adapter.lastOptions!.messages
+    const ordinary = before.filter(message => message.id !== resident.id)
+    expect(messages.slice(0, -1)).toEqual(reused ? before.slice(0, 4) : [ordinary[0], ...ordinary.slice(first + 1, last + 2)])
+    expect(JSON.stringify(messages.at(-1)).includes('Exclude it from the checkpoint')).toBe(reused)
+    expect(result.shadowedSeqs).toEqual(nodes.slice(first, last + 1))
+    expect(session.residentContext()).toEqual(scenario === 'no resident' ? null : resident)
+  })
+
   it('requires complete raw output when a subclass marks one local LLM stream call', () => {
     expectTypeOf<{
       summary: ContentBlock[]
@@ -1490,7 +1523,7 @@ describe('default one-shot summarizer', () => {
       purpose: 'compaction',
     })
     const instruction = adapter.lastOptions?.messages.at(-1)?.content[0]
-    expect(instruction?.type === 'text' ? instruction.text : '').toContain('## Primary Request and Intent')
+    expect(instruction?.type === 'text' ? instruction.text : '').toContain('CONTEXT CHECKPOINT COMPACTION')
   })
 
   it('replays the conversation prefix and appends the instruction as the final message', async () => {
@@ -1524,9 +1557,21 @@ describe('default one-shot summarizer', () => {
     expect(messages.slice(0, -1)).toEqual([system, prefix])
     const last = messages.at(-1)?.content[0]
     const lastText = last?.type === 'text' ? last.text : ''
-    expect(lastText).toContain('Write concise English engineering prose.')
-    expect(lastText).toContain('numeric values, function signatures, and syntax fragments.')
-    expect(lastText).toContain('## Primary Request and Intent')
+    expect(lastText).toMatchInlineSnapshot(`
+      "You are performing a CONTEXT CHECKPOINT COMPACTION. Create a handoff summary for another LLM that will resume the task.
+
+      Include:
+      - Current progress and key decisions made
+      - Important context, constraints, or user preferences
+      - What remains to be done (clear next steps)
+      - Any critical data, examples, or references needed to continue
+
+      Be concise, structured, and focused on helping the next LLM seamlessly continue the work.
+
+      - Output only the checkpoint text: do not call any tool.
+      - If the conversation contains an earlier <compacted-summary> block, preserve facts that are still true and merge newer information into this summary instead of copying it forward.
+      "
+    `)
   })
 
   it('applies the routed model policy without changing the replayed prefix', async () => {
