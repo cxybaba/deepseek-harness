@@ -98,6 +98,8 @@ kind: "package-reference"
 
 在本包之前挂载 `dsh-compaction-tool-result-pruner`，即可在压缩过程中修剪超大工具结果。修剪不发起模型调用，并可能完全省去摘要：当修剪后的对话在阈值之内时，压缩会跳过摘要。修剪只在压缩触发条件满足后运行——低于压力的对话绝不会被触碰。
 
+启用 `replayResidentPrefix` 后，如果常驻消息未变、最近回答与当前请求使用相同路由，且没有显式摘要路由，常规压力压缩会优先直接摘要。这样能保留旧工具结果，让摘要请求复用原始前缀。只有在能够保留完整工具调用对，且预计窗口能容纳前缀、摘要输出预算及 512 个指令预留 token 时，才会跳过修剪。切换模型、收到上下文溢出错误或无法安全选择范围时，仍先尝试修剪。直接摘要可能多发一次模型请求，缓存命中取决于提供方。
+
 -----
 
 <a id="understand-the-implementation"></a>
@@ -121,7 +123,7 @@ kind: "package-reference"
 
 模型切换检查在 `agent/pre-step` listener 内运行，此时步骤的选择已经固定，因此不需要 `agent/request` listener。它对步骤将要使用的 header 直接调用 `compactPressure`，因为 `compactIfNeeded` 读取的是已提交的 header；两条路径都通过 `summarize()` 生成摘要；它先读取最新助手消息上记录的路由，再读取已提交的 header，因为失败的请求已经替换了该 header。仅供宿主使用的会话投影 `compactionAnsweredRoute` 保存这对提供方／模型，因此恢复的会话从检查点读取它；插件在构造时注册该投影，卸载时释放。
 
-当 `auto: true` 时，串行 `agent/pre-step` 监听器会在请求派生前检查压力：它通过 `ctx.tokenMeter` 为最新持久路由请求封装定价，当压力越过路由模型的阈值时，先剪枝，再保留已定价的近期尾部并摘要最旧的平衡范围。显式指定的范围也可以从对话中部开始。两端都须保持工具调用与结果配对，且范围不能包含初始系统消息。`agent/request-error` 监听器响应提供方确认的 `CONTEXT_WINDOW_EXCEEDED`：它绕过常规阈值与保留策略，尝试一次最大平衡头部缩减，并且只在 surface 替换 generation 前进后才授权重试。取消全程保持最终决定权。
+当 `auto: true` 时，串行 `agent/pre-step` 监听器会在请求派生前检查压力：它通过 `ctx.tokenMeter` 为最新持久路由请求封装定价，当压力越过路由模型的阈值时，默认先剪枝，再保留已定价的近期尾部并摘要最旧的平衡范围。显式指定的范围也可以从对话中部开始。两端都须保持工具调用与结果配对，且范围不能包含初始系统消息。`agent/request-error` 监听器响应提供方确认的 `CONTEXT_WINDOW_EXCEEDED`：它绕过常规阈值与保留策略，尝试一次最大平衡头部缩减，并且只在 surface 替换 generation 前进后才授权重试。取消全程保持最终决定权。
 
 压力策略从拥有持久路由的适配器解析容量。容量缺失、输出预留与余量耗尽窗口，或保留预算不小于阈值时，手动压力路径会抛出目标特定配置错误。`agent/pre-step` listener 会对该精确目标警告一次，并继续本轮；提供方确认溢出后的恢复仍然可用。模型切换检查则以 `MODEL_SWITCH_COMPACTION_FAILED` 拒绝请求，容量或适配器查找失败时亦如此。
 
@@ -179,7 +181,7 @@ kind: "package-reference"
 
 #### 模型看到的内容
 
-成功步骤越过阈值后，可选修剪器先改写超大工具结果。如果仍需摘要，下一个请求从头节点接收当前系统指令，并从选区位置接收检查点。检查点由下方前导、一个空行、`<compacted-summary>`、返回的摘要和 `</compacted-summary>` 组成。其他保留的对话消息维持相对顺序。溢出恢复根据这份已记录历史派生立即重试。
+成功步骤越过阈值后，可选修剪器默认先改写超大工具结果。如果仍需摘要，下一个请求从头节点接收当前系统指令，并从选区位置接收检查点。检查点由下方前导、一个空行、`<compacted-summary>`、返回的摘要和 `</compacted-summary>` 组成。其他保留的对话消息维持相对顺序。溢出恢复根据这份已记录历史派生立即重试。
 
 ##### 会话检查点前导
 
@@ -215,6 +217,7 @@ Include:
 Be concise, structured, and focused on helping the next LLM seamlessly continue the work.
 
 - Output only the checkpoint text: do not call any tool.
+- Report job status only as of this excerpt. For unresolved jobs, keep the ID and last observation. Tell the next assistant to check later messages for completion before retrying or waiting.
 - If the conversation contains an earlier <compacted-summary> block, preserve facts that are still true and merge newer information into this summary instead of copying it forward.
 
 ```

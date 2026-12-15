@@ -45,6 +45,7 @@ const COMPACTION_INSTRUCTION = [
   'Be concise, structured, and focused on helping the next LLM seamlessly continue the work.',
   '',
   '- Output only the checkpoint text: do not call any tool.',
+  '- Report job status only as of this excerpt. For unresolved jobs, keep the ID and last observation. Tell the next assistant to check later messages for completion before retrying or waiting.',
   `- If the conversation contains an earlier ${SUMMARY_OPEN_TAG} block, preserve facts that are still true and merge newer information into this summary instead of copying it forward.`,
   '',
 ].join('\n')

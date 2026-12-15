@@ -990,6 +990,51 @@ describe('optional model-free tool-result pruning', () => {
     expect(session.surface.replaceGeneration).toBe(1)
   })
 
+  it.each(['same route', 'no resident', 'explicit summary', 'over budget', 'overflow'] as const)(
+    'preserves warm tool results only for eligible pressure summaries: %s',
+    async (scenario) => {
+      const ctx = createContext(15_000)
+      const prune = new ToolResultPruner(ctx, pruneConfig)
+      const pruneSession = vi.spyOn(prune, 'pruneSession')
+      const compact = service({
+        auto: false,
+        replayResidentPrefix: true,
+        maxTokens: scenario === 'over budget' ? 14_000 : 512,
+        thresholdRatio: 0.24,
+        retainTokens: 50,
+        ...scenario === 'explicit summary' ? { summarizationProvider: MODEL, summarizationModel: MODEL } : {},
+      }, ctx)
+      const session = toolConversation()
+      if (scenario !== 'no resident') {
+        session.append('request/resident-context', {
+          message: createUserMessage({ source: { kind: 'test' }, content: [{ type: 'text', text: 'rules' }] }),
+        })
+      }
+      await compactIfNeeded(compact, session, scenario === 'overflow' ? 'context-overflow' : 'pressure')
+      expect(pruneSession).toHaveBeenCalledTimes(scenario === 'same route' ? 0 : 1)
+      if (scenario === 'same route') {
+        expect(compact.calls).toHaveLength(1)
+        expect(summarizedText(compact.calls[0]!.input)).toContain('result 1 '.repeat(300))
+        expect(session.surface.replaceGeneration).toBe(1)
+      }
+    },
+  )
+
+  it('still prunes when the only tool pair must stay together in the retained tail', async () => {
+    const ctx = createContext(4_000)
+    const prune = new ToolResultPruner(ctx, pruneConfig)
+    const pruneSession = vi.spyOn(prune, 'pruneSession')
+    const compact = service({ auto: false, replayResidentPrefix: true, thresholdRatio: 0.1, retainTokens: 50, maxTokens: 512 }, ctx)
+    const session = oversizedToolResult()
+    session.append('request/resident-context', {
+      message: createUserMessage({ source: { kind: 'test' }, content: [{ type: 'text', text: 'rules' }] }),
+    })
+    expect(await compactIfNeeded(compact, session)).toBeNull()
+    expect(pruneSession).toHaveBeenCalledOnce()
+    expect(compact.calls).toHaveLength(0)
+    expect(session.surface.replaceGeneration).toBe(1)
+  })
+
   it('summarizes the pruned surface when pruning is insufficient', async () => {
     const ctx = createContext(2_000)
     void new ToolResultPruner(ctx, pruneConfig)
@@ -1591,6 +1636,7 @@ describe('default one-shot summarizer', () => {
       Be concise, structured, and focused on helping the next LLM seamlessly continue the work.
 
       - Output only the checkpoint text: do not call any tool.
+      - Report job status only as of this excerpt. For unresolved jobs, keep the ID and last observation. Tell the next assistant to check later messages for completion before retrying or waiting.
       - If the conversation contains an earlier <compacted-summary> block, preserve facts that are still true and merge newer information into this summary instead of copying it forward.
       "
     `)

@@ -102,6 +102,9 @@ function conversationTarget(
   return completeRoute(answered ?? undefined) ?? routedTarget(agent.session) ?? completeRoute(agent.options)
 }
 
+/** Estimated allowance for the final compaction directive and its message framing. */
+const SUMMARY_INSTRUCTION_RESERVE = 512
+
 const thresholdRatioSchema = z.number()
 const headroomTokensSchema = z.number().step(1).min(0)
 const retainRatioSchema = z.number()
@@ -359,9 +362,9 @@ export class BasicCompactionEngine extends CompactionEngine {
     const policy = resolveTargetPolicy(this.config, target)
     const meter = this.ctx.tokenMeter
     const measure = () => meter.measure(agent.session, header, proposedResident)
-    let measurement = measure()
     const prune = this.ctx.get('toolResultPruner')
     const info = await this.ctx.llm.resolveModelInfo(target.provider, target.model, signal)
+    const routes = this.config.replayResidentPrefix ? await this.answeredRoute : undefined
     assertNoActiveCompaction(agent.session, 'automatic pressure compaction')
     const targetKey = `${target.provider}/${target.model}`
     if (info.context === undefined) {
@@ -376,11 +379,19 @@ export class BasicCompactionEngine extends CompactionEngine {
       info.context.contextWindow,
       reservedCompletionTokens(header, info.defaultMaxTokens),
     )
+    let measurement = measure()
     if (measurement.totalTokens < spec.thresholdTokens) return null
 
-    // Once pressure qualifies, land the model-free pass before choosing a
-    // summary range, then remeasure through the singleton replay fold.
-    if (prune !== undefined) {
+    // Rewriting an old tool result invalidates every later cached item, including
+    // reasoning bound to the original prefix. Prefer one balanced replacement
+    // when the same route can still accept the unpruned summary request.
+    const answered = routes?.stateOf(agent.session)
+    const preservePrefix = !requireBelowThreshold && proposedResident === undefined
+      && answered?.provider === target.provider && answered.model === target.model
+      && spec.summarizationProvider === '' && agent.session.residentContext() !== null
+      && measurement.totalTokens - spec.retainTokens + spec.maxTokens + SUMMARY_INSTRUCTION_RESERVE <= spec.contextWindow
+    let range = preservePrefix ? selectCompactableRange(agent.session, measurement, spec.retainTokens) : null
+    if (prune !== undefined && range === null) {
       prune.pruneSession(agent.session)
       measurement = measure()
     }
@@ -388,7 +399,7 @@ export class BasicCompactionEngine extends CompactionEngine {
 
     let result: CompactionResult | null = null
     for (let attempt = 0; attempt <= spec.compactionRetries; attempt += 1) {
-      const range = selectCompactableRange(agent.session, measurement, spec.retainTokens)
+      range ??= selectCompactableRange(agent.session, measurement, spec.retainTokens)
       if (range === null) {
         if (result === null && !requireBelowThreshold) return null
         throw new Error(
@@ -397,6 +408,7 @@ export class BasicCompactionEngine extends CompactionEngine {
         )
       }
       result = await this.compactRegion(range.start, range.end, agent, signal)
+      range = null
       measurement = measure()
       if (measurement.totalTokens < spec.thresholdTokens) return result
     }
