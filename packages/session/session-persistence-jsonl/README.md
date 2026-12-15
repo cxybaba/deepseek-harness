@@ -102,6 +102,8 @@ Historical `stat` and `list` revisions require metadata work proportional to the
 <details>
 <summary>Implementation internals — click to expand</summary>
 
+A listing that starts the root encoding check reuses that directory scan. Concurrent and later listings perform their own scans after the check succeeds.
+
 This section explains the physical encoding and write path; the observable contract is covered in [Use this package](#use-this-package).
 
 ### Design concept
