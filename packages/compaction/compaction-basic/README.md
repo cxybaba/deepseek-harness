@@ -77,6 +77,7 @@ All settings are optional. With context window `W`, effective request output cap
 | `modelPolicies` | `[]` | Exact `{ provider, model, ...partialPolicy }` overrides for individual model routes. |
 | `auto` | `true` | Enable automatic condensation and overflow recovery; set `false` for manual-only operation. |
 | `replayResidentPrefix` | `false` | Replay resident context and the last request’s reasoning effort for same-route prefix summaries. |
+| `additionalInstructions` | `''` | Extra instructions for summary requests only. The engine trims outer whitespace. Leave this empty to use the built-in instructions alone. |
 
 Misconfiguration fails fast: unknown settings, duplicate per-model overrides, invalid token counts, both retention forms together, or a retention ratio at least as large as the threshold ratio reject the plugin at load. When the model is first used, `W − O − B` must be positive and the resolved retained budget must be below the trigger. Zero headroom requires an explicit positive `maxTokens`, globally or in that model policy. Small-window deployments must configure headroom that fits their capacity; lower `thresholdRatio` to compact earlier.
 
@@ -98,7 +99,7 @@ With `dsh-command-compact` mounted, type `/compact` in a chat UI to condense imm
 
 Mount `dsh-compaction-tool-result-pruner` before this package to trim oversized tool results as part of condensation. Trimming makes no model call and can remove the need to summarize at all: when the trimmed conversation fits within the threshold, condensation skips the summary. Trimming only runs after a condensation trigger qualifies — a below-pressure conversation is never touched.
 
-With `replayResidentPrefix`, ordinary pressure can skip trimming to keep earlier tool results intact for prefix reuse. This requires unchanged resident context, the route that last answered, no explicit summary route, and a balanced range. The estimated prefix, summary output budget and 512 tokens reserved for the directive must fit in the window. Model switches, confirmed overflow and unsafe ranges keep the trim-first path. Direct summarization can add a model call, and the provider determines cache hits.
+With `replayResidentPrefix`, ordinary pressure can skip trimming to keep earlier tool results intact for prefix reuse. This requires unchanged resident context, the route that last answered, no explicit summary route, and a balanced range. The estimated prefix, summary output budget, 512 tokens reserved for the built-in directive and estimated cost of any extra instructions must fit in the window. Model switches, confirmed overflow and unsafe ranges keep the trim-first path. Direct summarization can add a model call, and the provider determines cache hits.
 
 -----
 
@@ -224,7 +225,7 @@ Be concise, structured, and focused on helping the next LLM seamlessly continue 
 
 #### Token effect
 
-This is a separate model call: the replayed conversation prefix plus the fixed instruction as input, with `maxTokens`-capped output. Convergence retries can pay this cost more than once.
+Each summary call sends the replayed conversation prefix and a final user message. The engine inserts `additionalInstructions` after the built-in directive and before any resident-context exclusion rule. The `compaction/start` log records nonempty instructions, so leave out secrets. The output cap is `maxTokens`. Each retry incurs another call.
 
 #### KV Cache effect
 

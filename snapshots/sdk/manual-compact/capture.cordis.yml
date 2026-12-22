@@ -1,3 +1,7 @@
+- id: compaction-basic
+  config:
+    additionalInstructions: Preserve verified task IDs.
+
 - insert:
     - id: compact-request-capture
       name: './capture-requests.mjs'

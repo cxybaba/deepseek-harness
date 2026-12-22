@@ -44,6 +44,8 @@ export interface ModelCompactPolicyConfig extends CompactionPolicyConfig {
 
 /** Basic compaction configuration with an optional exact-target policy table. */
 export interface BasicCompactionConfig extends CompactionPolicyConfig {
+  /** Extra text for the summarizer's final instruction only. Blank or omitted text adds nothing. */
+  additionalInstructions?: string
   /** Exact provider/model overrides; duplicate targets fail plugin load. */
   modelPolicies?: ModelCompactPolicyConfig[]
   /** Enable automatic step-boundary pressure and overflow-recovery listeners. Defaults to `true`. */
@@ -73,6 +75,7 @@ interface ResolvedPolicyFields {
 
 /** Validated immutable config whose target-specific defaults remain unresolved. */
 export type ResolvedConfig = ResolvedPolicyFields & ResolvedRetention & {
+  readonly additionalInstructions: string
   readonly modelPolicies: readonly Readonly<ModelCompactPolicyConfig>[]
   readonly auto: boolean
   readonly replayResidentPrefix: boolean

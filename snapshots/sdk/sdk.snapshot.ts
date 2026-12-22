@@ -817,9 +817,9 @@ async function runScenario(scenario: CorpusScenario): Promise<{
   const fixedWidthCwd = scenario.name === 'minimal-image-compaction' || scenario.name === 'manual-compact'
   if (fixedWidthCwd) {
     // mkdtemp appends six characters; JSON quoting is part of the runtime-context text.
-    const paddingLength = 192 - JSON.stringify(join(workspaceParent, `${workspacePrefix}XXXXXX`)).length
-    if (paddingLength < 0) throw new Error('compaction snapshot temporary root exceeds its fixed cwd text length')
-    workspacePrefix += '-'.repeat(paddingLength)
+    const width = 192 - JSON.stringify(join(workspaceParent, 'XXXXXX')).length
+    if (width < 1) throw new Error('compaction snapshot temporary root exceeds its fixed cwd text length')
+    workspacePrefix = workspacePrefix.slice(0, width).padEnd(width, '-')
   }
   const cwd = await realpath(await mkdtemp(join(workspaceParent, workspacePrefix)))
   if (fixedWidthCwd) expect(JSON.stringify(cwd)).toHaveLength(192)
@@ -1496,6 +1496,8 @@ describe('TypeScript SDK snapshots over the jsonrpc runtime', () => {
         expect(summary.data).toMatchObject({ sourceCommandId: command.data.commandId, llmStreamCall: true })
         const bracket = events.filter(event => event.type === 'compaction/start' || event.type === 'compaction/end')
         expect(bracket.map(event => event.type)).toEqual(['compaction/start', 'compaction/end'])
+        const guidance = 'Preserve verified task IDs.'
+        expect(bracket[0]?.data).toMatchObject({ additionalInstructions: guidance })
         for (const event of bracket) expect(event.data).toMatchObject({ turn: null, sourceCommandId: command.data.commandId })
         const done = events.find(event => event.type === 'command/done')
         expect(done?.data).toMatchObject({ commandId: command.data.commandId, kind: 'success', sourceEventSeq: summary.seq })
@@ -1531,6 +1533,9 @@ describe('TypeScript SDK snapshots over the jsonrpc runtime', () => {
         })
         expect(continuationMessages[0]?.id).not.toBe(initialMessages[0]?.id)
         expect(summaryMessages.slice(0, -1)).toEqual(initialMessages)
+        expect(JSON.stringify(initialMessages)).not.toContain(guidance)
+        expect(JSON.stringify(continuationMessages)).not.toContain(guidance)
+        expect(JSON.stringify(summaryMessages.at(-1))).toContain(guidance)
         expect(summaryMessages.at(-1)).toMatchObject({ role: 'user', content: [{
           type: 'text', text: expect.stringContaining('CONTEXT CHECKPOINT COMPACTION'),
         }] })

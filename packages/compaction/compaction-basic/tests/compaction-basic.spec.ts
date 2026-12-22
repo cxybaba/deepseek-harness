@@ -326,6 +326,7 @@ describe('compact configuration and defaults', () => {
       maxOverflowRetries: 1,
       modelPolicies: [],
       auto: true,
+      additionalInstructions: '',
       replayResidentPrefix: false,
     })
     expect(Object.isFrozen(resolved)).toBe(true)
@@ -520,6 +521,7 @@ describe('compact configuration and defaults', () => {
       [{ maxOverflowRetries: -1 }, /maxOverflowRetries/],
       [{ auto: 'yes' }, /auto must be a boolean/],
       [{ replayResidentPrefix: 1 }, /replayResidentPrefix must be a boolean/],
+      [{ additionalInstructions: 1 }, /additionalInstructions must be a string/],
       [{ summarizationProvider: 1 }, /summarizationProvider must be a string/],
       [{ summarizationModel: 1 }, /summarizationModel must be a string/],
       [{ summarizationProvider: MODEL }, /must be set together/],
@@ -990,7 +992,7 @@ describe('optional model-free tool-result pruning', () => {
     expect(session.surface.replaceGeneration).toBe(1)
   })
 
-  it.each(['same route', 'no resident', 'explicit summary', 'over budget', 'overflow'] as const)(
+  it.each(['same route', 'no resident', 'explicit summary', 'over budget', 'long instructions', 'overflow'] as const)(
     'preserves warm tool results only for eligible pressure summaries: %s',
     async (scenario) => {
       const ctx = createContext(15_000)
@@ -1000,6 +1002,7 @@ describe('optional model-free tool-result pruning', () => {
         auto: false,
         replayResidentPrefix: true,
         maxTokens: scenario === 'over budget' ? 14_000 : 512,
+        additionalInstructions: scenario === 'long instructions' ? 'extra '.repeat(10_000) : '',
         thresholdRatio: 0.24,
         retainTokens: 50,
         ...scenario === 'explicit summary' ? { summarizationProvider: MODEL, summarizationModel: MODEL } : {},
@@ -1464,6 +1467,31 @@ async function summarizerHarness(
 }
 
 describe('default one-shot summarizer', () => {
+  it.each([undefined, '  \n ', '  Keep IDs.\n记录约束。  '])('isolates summary guidance %j from history', async (additionalInstructions) => {
+    const { adapter, compact } = await summarizerHarness([{ type: 'text', text: 'summary' }], undefined, MODEL, {
+      auto: false,
+      ...additionalInstructions === undefined ? {} : { additionalInstructions },
+    })
+    const session = conversation(3, undefined, 'SYSTEM')
+    const nodes = session.surface.nodes
+    await compact.compactRegion(nodes[1]!, nodes[2]!, agent(session, MODEL), SIGNAL)
+    const start = session.snapshotEvents().find(event => event.type === 'compaction/start')
+    const messages = adapter.lastOptions!.messages
+    const block = messages.at(-1)!.content[0]!
+    const text = block.type === 'text' ? block.text : ''
+    expect(text).toContain('CONTEXT CHECKPOINT COMPACTION')
+    expect(JSON.stringify(messages.slice(0, -1))).not.toContain('Keep IDs.')
+    expect(JSON.stringify(session.deriveMessages())).not.toContain('Keep IDs.')
+    if (additionalInstructions?.trim()) {
+      expect(start?.data.additionalInstructions).toBe('Keep IDs.\n记录约束。')
+      expect(text.split('Keep IDs.')).toHaveLength(2)
+      expect(text.endsWith('\n\nKeep IDs.\n记录约束。\n')).toBe(true)
+    } else {
+      expect(start?.data).not.toHaveProperty('additionalInstructions')
+      expect(text.endsWith('instead of copying it forward.\n')).toBe(true)
+    }
+  })
+
   it.each([undefined, '', 'SYSTEM HEAD\n精确前缀\n'])('preserves the routed prefix through region summarization with system %j', async (system) => {
     const { adapter, compact } = await summarizerHarness([{ type: 'text', text: 'summary' }])
     const session = conversation(3, undefined, system)
@@ -1505,6 +1533,7 @@ describe('default one-shot summarizer', () => {
     const { adapter, compact } = await summarizerHarness([{ type: 'text', text: 'summary' }], undefined, MODEL, {
       auto: false,
       replayResidentPrefix: enabled,
+      additionalInstructions: 'Keep task IDs.',
       ...scenario === 'separate summary route' ? { summarizationProvider: MODEL, summarizationModel: 'other' } : {},
       ...scenario === 'explicit same model' ? { summarizationProvider: MODEL, summarizationModel: MODEL } : {},
     })
@@ -1530,6 +1559,7 @@ describe('default one-shot summarizer', () => {
     expect(messages.slice(0, -1)).toEqual(reused ? before.slice(0, 4) : [ordinary[0], ...ordinary.slice(first + 1, last + 2)])
     const instruction = messages.at(-1)?.content[0]
     const text = instruction?.type === 'text' ? instruction.text : ''
+    expect(text.split('Keep task IDs.')).toHaveLength(2)
     if (reused) {
       expect(text.endsWith([
         '- The first user message is persistent context and will be supplied separately.',

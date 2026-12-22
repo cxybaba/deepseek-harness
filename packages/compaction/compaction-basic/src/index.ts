@@ -10,7 +10,7 @@ import { CompactionEngine, ManualCompactionError } from '@deepseek-ai/dsh-compac
 import type { CompactionResult, CompactionTrigger } from '@deepseek-ai/dsh-compaction'
 import type { EpochHeader, Session, SessionSeq } from '@deepseek-ai/dsh-session'
 import type { ProjectionHandle } from '@deepseek-ai/dsh-session-projection'
-import { CONTEXT_WINDOW_EXCEEDED_CODE, LlmError } from '@deepseek-ai/dsh-llm'
+import { CONTEXT_WINDOW_EXCEEDED_CODE, createUserMessage, LlmError } from '@deepseek-ai/dsh-llm'
 import type { LlmCallConfig, UserMessage } from '@deepseek-ai/dsh-llm'
 import { assertNever } from '@deepseek-ai/dsh-util-values'
 import type { Agent, ModelSelection, PreStepDecision } from '@deepseek-ai/dsh-agent'
@@ -152,11 +152,13 @@ export class BasicCompactionEngine extends CompactionEngine {
     maxOverflowRetries: maxOverflowRetriesSchema,
     modelPolicies: z.array(modelPolicy),
     auto: z.boolean(),
+    additionalInstructions: z.string(),
     replayResidentPrefix: z.boolean(),
   })
 
   /** Resolved and validated compaction configuration. */
   readonly config: ResolvedConfig
+  private readonly instructionReserve: number
 
   private readonly warnedPressureConfigTargets = new Set<string>()
   private readonly overflowRetries = new WeakMap<Agent, number>()
@@ -167,6 +169,10 @@ export class BasicCompactionEngine extends CompactionEngine {
   constructor(ctx: Context, config: BasicCompactionConfig = {}) {
     super(ctx)
     this.config = resolveConfig(config)
+    const extra = this.config.additionalInstructions
+    this.instructionReserve = SUMMARY_INSTRUCTION_RESERVE + (extra === '' ? 0 : ctx.tokenMeter.estimateMessage(
+      createUserMessage({ source: { kind: 'user' }, content: [{ type: 'text', text: extra }] }),
+    ))
     this.answeredRoute = this.ctx.sessionProjections.register(answeredRouteProjectionDefinition)
     if (this.config.auto) this._registerAutomaticCompaction()
   }
@@ -314,7 +320,8 @@ export class BasicCompactionEngine extends CompactionEngine {
     const config = target === undefined
       ? this.config
       : resolveTargetPolicy(this.config, target)
-    return summarizeWithLlm(this.ctx, { ...config, replayResidentPrefix: this.config.replayResidentPrefix }, input, agent, target, signal)
+    const { additionalInstructions, replayResidentPrefix } = this.config
+    return summarizeWithLlm(this.ctx, { ...config, additionalInstructions, replayResidentPrefix }, input, agent, target, signal)
   }
 
   /**
@@ -389,7 +396,7 @@ export class BasicCompactionEngine extends CompactionEngine {
     const preservePrefix = !requireBelowThreshold && proposedResident === undefined
       && answered?.provider === target.provider && answered.model === target.model
       && spec.summarizationProvider === '' && agent.session.residentContext() !== null
-      && measurement.totalTokens - spec.retainTokens + spec.maxTokens + SUMMARY_INSTRUCTION_RESERVE <= spec.contextWindow
+      && measurement.totalTokens - spec.retainTokens + spec.maxTokens + this.instructionReserve <= spec.contextWindow
     let range = preservePrefix ? selectCompactableRange(agent.session, measurement, spec.retainTokens) : null
     if (prune !== undefined && range === null) {
       prune.pruneSession(agent.session)
@@ -511,6 +518,7 @@ export class BasicCompactionEngine extends CompactionEngine {
   private regionDependencies(): Parameters<typeof compactSurfaceRegion>[0] {
     return {
       meter: this.ctx.tokenMeter,
+      additionalInstructions: this.config.additionalInstructions,
       summarize: (input, owner, abort) => this.summarize(input, owner, abort),
       recover: (error, agent, sourceEventSeqs, signal) => this.ctx.waterfall('compaction/summary-error', {
         session: agent.session,

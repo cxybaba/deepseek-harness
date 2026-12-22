@@ -70,6 +70,9 @@ describe('real Loader composition', () => {
       "- name: '@deepseek-ai/dsh-compaction-basic'",
       '  config:',
       '    thresholdRatio: 0.5',
+      '    additionalInstructions: |-',
+      '      Keep task IDs.',
+      '      记录验证结果。',
       '    headroomTokens: 4000',
       '    modelPolicies:',
       '      - provider: mock',
@@ -88,6 +91,7 @@ describe('real Loader composition', () => {
     expect(loaded.get('compaction')).toBeInstanceOf(BasicCompactionEngine)
     expect((loaded.compaction as BasicCompactionEngine).config).toMatchObject({
       thresholdRatio: 0.5,
+      additionalInstructions: 'Keep task IDs.\n记录验证结果。',
       headroomTokens: 4000,
       modelPolicies: [{ provider: 'mock', model: 'small', headroomTokens: 0, maxTokens: 32 }],
       retainRatio: 0.125,

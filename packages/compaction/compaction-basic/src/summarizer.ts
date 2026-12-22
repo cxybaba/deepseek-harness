@@ -13,6 +13,7 @@ import type {
 import type { Agent } from '@deepseek-ai/dsh-agent'
 
 interface SummaryConfig {
+  readonly additionalInstructions: string
   readonly summarizationProvider: string
   readonly summarizationModel: string
   readonly maxTokens: number
@@ -133,8 +134,10 @@ export async function summarizeWithLlm(
     ? residentPrefix(input.messages, agent)
     : undefined
   const reasoningEffort = prefix === undefined ? undefined : route?.reasoningEffort
-  const instruction = prefix === undefined ? COMPACTION_INSTRUCTION
-    : `${COMPACTION_INSTRUCTION}${RESIDENT_EXCLUSION}\n`
+  const extra = config.additionalInstructions
+  const instruction = COMPACTION_INSTRUCTION
+    + (extra === '' ? '' : `\n${extra}\n`)
+    + (prefix === undefined ? '' : `${RESIDENT_EXCLUSION}\n`)
   const assembler = new BlockAssembler()
   const messages: RequestMessage[] = [
     ...prefix ?? input.messages,
